@@ -1,0 +1,134 @@
+// Prisma schema for Real-Time Order & Inventory System
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// User model for authentication
+model User {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  password  String
+  name      String
+  phone     String?
+  role      Role     @default(USER)
+  orders    Order[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("users")
+}
+
+// Product model
+model Product {
+  id          String      @id @default(uuid())
+  name        String
+  description String?
+  price       Float
+  image       String?
+  category    String?
+  ingredients String[]    @default([])
+  isActive    Boolean     @default(true)
+  inventory   Inventory?
+  orderItems  OrderItem[]
+  recipe      ProductRecipe[]
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  @@map("products")
+}
+
+// New Model: Raw Ingredients
+model Ingredient {
+  id                String   @id @default(uuid())
+  name              String   @unique
+  unit              String   // e.g., "g", "kg", "ml", "pcs"
+  stock             Float    @default(0) // Quantity on hand
+  costPerUnit       Float    @default(0) // For profit calculation
+  lowStockThreshold Float    @default(10)
+  
+  // Relations
+  usedIn            ProductRecipe[]
+  
+  updatedAt         DateTime @updatedAt
+  createdAt         DateTime @default(now())
+
+  @@map("ingredients")
+}
+
+// New Model: Linking Products to Ingredients (The Recipe)
+model ProductRecipe {
+  id           String     @id @default(uuid())
+  productId    String
+  product      Product    @relation(fields: [productId], references: [id], onDelete: Cascade)
+  ingredientId String
+  ingredient   Ingredient @relation(fields: [ingredientId], references: [id], onDelete: Cascade)
+  
+  quantityRequired Float    // Amount needed for 1 unit of Product
+  
+  @@unique([productId, ingredientId])
+  @@map("product_recipes")
+}
+
+// Inventory model for stock management
+model Inventory {
+  id                String   @id @default(uuid())
+  productId         String   @unique
+  product           Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  quantity          Int      @default(0)
+  lowStockThreshold Int      @default(10)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@map("inventory")
+}
+
+// Order model
+model Order {
+  id          String      @id @default(uuid())
+  orderNumber String      @unique
+  userId      String
+  user        User        @relation(fields: [userId], references: [id])
+  items       OrderItem[]
+  status      OrderStatus @default(PENDING)
+  totalAmount Float
+  notes       String?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  @@map("orders")
+}
+
+// OrderItem model
+model OrderItem {
+  id        String  @id @default(uuid())
+  orderId   String
+  order     Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId String
+  product   Product @relation(fields: [productId], references: [id])
+  quantity  Int
+  price     Float
+
+  @@map("order_items")
+}
+
+// Role enum
+enum Role {
+  USER
+  ADMIN
+}
+
+// Order status enum
+enum OrderStatus {
+  PENDING
+  ACCEPTED
+  PREPARING
+  OUT_FOR_DELIVERY
+  DELIVERED
+  CANCELLED
+}
