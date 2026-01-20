@@ -276,10 +276,32 @@ const initializeSocket = (io) => {
 
         // Restore inventory
         for (const item of order.items) {
-          await prisma.inventory.update({
-            where: { productId: item.productId },
-            data: { quantity: { increment: item.quantity } },
+          const product = await prisma.product.findUnique({
+            where: { id: item.productId },
+            include: { 
+              inventory: true,
+              recipe: { include: { ingredient: true } }
+            }
           });
+          
+          if (product) {
+            if (product.recipe && product.recipe.length > 0) {
+               // Restore ingredients
+               for (const recipeItem of product.recipe) {
+                 const totalRestored = recipeItem.quantityRequired * item.quantity;
+                 await prisma.ingredient.update({
+                   where: { id: recipeItem.ingredientId },
+                   data: { stock: { increment: totalRestored } }
+                 });
+               }
+            } else if (product.inventory) {
+               // Restore legacy inventory
+               await prisma.inventory.update({
+                  where: { productId: item.productId },
+                  data: { quantity: { increment: item.quantity } },
+               });
+            }
+          }
         }
 
         console.log(`❌ Order cancelled: ${order.orderNumber}`);

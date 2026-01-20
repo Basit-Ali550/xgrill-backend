@@ -9,6 +9,7 @@ router.use(authenticate, adminOnly);
 router.get('/', ingredientController.getAllIngredients);
 router.post('/', ingredientController.createIngredient);
 router.put('/:id', ingredientController.updateIngredient);
+router.patch('/:id/adjust', ingredientController.adjustStock);
 router.delete('/:id', ingredientController.deleteIngredient);
 
 module.exports = router;
