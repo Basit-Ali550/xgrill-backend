@@ -24,26 +24,27 @@ model User {
   @@map("users")
 }
 
-// Product model
+// Product model - Menu items (not stock tracked)
 model Product {
   id          String      @id @default(uuid())
   name        String
   description String?
-  price       Float
+  basePrice   Float       // Default/minimum price (used when no sizes)
   image       String?
   category    String?
-  ingredients String[]    @default([])
+  hasSizes    Boolean     @default(false)  // If true, show size options
+  ingredients String[]    @default([])     // Legacy text ingredients
   isActive    Boolean     @default(true)
-  inventory   Inventory?
   orderItems  OrderItem[]
   recipe      ProductRecipe[]
+  variants    ProductVariant[]  // Size variants with prices
   createdAt   DateTime    @default(now())
   updatedAt   DateTime    @updatedAt
 
   @@map("products")
 }
 
-// New Model: Raw Ingredients
+// New Model: Raw Ingredients (these have stock tracking)
 model Ingredient {
   id                String   @id @default(uuid())
   name              String   @unique
@@ -61,7 +62,7 @@ model Ingredient {
   @@map("ingredients")
 }
 
-// New Model: Linking Products to Ingredients (The Recipe)
+// Linking Products to Ingredients (The Recipe)
 model ProductRecipe {
   id           String     @id @default(uuid())
   productId    String
@@ -70,22 +71,23 @@ model ProductRecipe {
   ingredient   Ingredient @relation(fields: [ingredientId], references: [id], onDelete: Cascade)
   
   quantityRequired Float    // Amount needed for 1 unit of Product
+  unit             String?  // Unit for quantity (e.g., "g", "ml") - if different from ingredient's storage unit
   
   @@unique([productId, ingredientId])
   @@map("product_recipes")
 }
 
-// Inventory model for stock management
-model Inventory {
-  id                String   @id @default(uuid())
-  productId         String   @unique
-  product           Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
-  quantity          Int      @default(0)
-  lowStockThreshold Int      @default(10)
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
-
-  @@map("inventory")
+// Product size variants (Small, Medium, Large, etc.)
+model ProductVariant {
+  id        String   @id @default(uuid())
+  productId String
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  size      String   // "Small", "Medium", "Large", "Regular", "Single", "Double"
+  price     Float    // Price for this size
+  isDefault Boolean  @default(false)  // Default selected size
+  
+  @@unique([productId, size])
+  @@map("product_variants")
 }
 
 // Order model
@@ -115,6 +117,24 @@ model OrderItem {
   price     Float
 
   @@map("order_items")
+}
+
+// Deal model - Promotional deals (separate from products)
+model Deal {
+  id            String    @id @default(uuid())
+  name          String
+  description   String?
+  image         String?
+  originalPrice Float     // Total if items bought separately
+  dealPrice     Float     // Discounted deal price
+  products      String[]  // Array of product IDs included
+  isActive      Boolean   @default(true)
+  validFrom     DateTime?
+  validUntil    DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@map("deals")
 }
 
 // Role enum

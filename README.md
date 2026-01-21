@@ -82,6 +82,7 @@ Base URL: `/api/v1`
 - `GET /ingredients` - List all ingredients.
 - `POST /ingredients` - Create a new ingredient.
 - `PUT /ingredients/:id` - Update an ingredient.
+- `PATCH /ingredients/:id/adjust` - Adjust stock (+/-) with reason tracking.
 - `DELETE /ingredients/:id` - Delete an ingredient.
 
 ### Orders
@@ -94,30 +95,40 @@ Base URL: `/api/v1`
 
 - `GET /inventory` - Get current stock levels.
 
+### Deals
+
+- `GET /deals` - List all promotional deals.
+- `GET /deals/:id` - Get single deal details.
+- `POST /deals` - Create a new deal (Admin only).
+- `PUT /deals/:id` - Update a deal (Admin only).
+- `DELETE /deals/:id` - Delete a deal (Admin only).
+
 ## Real-Time Events (Socket.io)
 
 The server listens and emits the following events:
 
-| Event Name            | Type   | Description                                             |
-| :-------------------- | :----- | :------------------------------------------------------ |
-| `connection`          | System | Client connects (with Auth Token).                      |
-| `place_order`         | Listen | Client places a new order.                              |
-| `new_order`           | Emit   | Server notifies client of successful order.             |
-| `new_order_received`  | Emit   | Server notifies Admins of a new order.                  |
-| `update_order_status` | Listen | Admin updates order status (e.g., PENDING -> ACCEPTED). |
-| `order_status_update` | Emit   | Server notifies client of status change.                |
-| `inventory_update`    | Emit   | Live stock updates to all clients.                      |
-| `low_stock_alert`     | Emit   | Alert sent to Admins when stock is low.                 |
+| Event Name                   | Type   | Description                                             |
+| :--------------------------- | :----- | :------------------------------------------------------ |
+| `connection`                 | System | Client connects (with Auth Token).                      |
+| `place_order`                | Listen | Client places a new order.                              |
+| `new_order`                  | Emit   | Server notifies client of successful order.             |
+| `new_order_received`         | Emit   | Server notifies Admins of a new order.                  |
+| `update_order_status`        | Listen | Admin updates order status (e.g., PENDING -> ACCEPTED). |
+| `order_status_update`        | Emit   | Server notifies client of status change.                |
+| `inventory_update`           | Emit   | Live stock updates to all clients.                      |
+| `low_stock_alert`            | Emit   | Alert sent to Admins when product stock is low.         |
+| `low_stock_ingredient_alert` | Emit   | Alert sent to Admins when ingredient stock is low.      |
 
 ## Database Schema
 
 The core models defined in `prisma/schema.prisma` are:
 
 - **User**: Stores customer and admin profiles.
-- **Product**: Menu items with price, category, and image.
+- **Product**: Menu items with price, category, sizes (Small/Medium/Large/Extra Large for Pizza), and image.
+- **ProductVariant**: Size variants with individual pricing (e.g., Small Pizza Rs.500, Large Pizza Rs.900).
 - **Recipe**: Defines ingredients and quantities required for a product.
 - **Ingredient**: Tracks raw material stock (stock, unit, cost).
-- **Inventory**: Tracks stock quantity for each product (legacy/simple items).
+- **Deal**: Promotional bundles with discounted pricing and included products.
 - **Order**: Stores order details, status, and total amount.
 - **OrderItem**: Individual items within an order.
 

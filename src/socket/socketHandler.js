@@ -9,6 +9,33 @@ const generateOrderNumber = () => {
   return `XG-${timestamp}-${random}`;
 };
 
+// Helper: Convert recipe quantity to ingredient's storage unit
+const convertToStorageUnit = (quantity, recipeUnit, storageUnit) => {
+  // If no recipe unit specified, assume same as storage unit
+  if (!recipeUnit || recipeUnit === storageUnit) {
+    return quantity;
+  }
+  
+  // Weight conversions
+  if (recipeUnit === 'g' && storageUnit === 'kg') {
+    return quantity / 1000;
+  }
+  if (recipeUnit === 'kg' && storageUnit === 'g') {
+    return quantity * 1000;
+  }
+  
+  // Volume conversions
+  if (recipeUnit === 'ml' && storageUnit === 'l') {
+    return quantity / 1000;
+  }
+  if (recipeUnit === 'l' && storageUnit === 'ml') {
+    return quantity * 1000;
+  }
+  
+  // No conversion possible, return as-is
+  return quantity;
+};
+
 const initializeSocket = (io) => {
   // Authentication middleware for socket connections
   io.use(async (socket, next) => {
@@ -96,11 +123,17 @@ const initializeSocket = (io) => {
           // Case A: Product has a Recipe (ingredients)
           if (product.recipe && product.recipe.length > 0) {
             for (const recipeItem of product.recipe) {
-              const totalRequired = recipeItem.quantityRequired * item.quantity;
+              // Convert recipe quantity to ingredient's storage unit
+              const convertedQty = convertToStorageUnit(
+                recipeItem.quantityRequired,
+                recipeItem.unit,
+                recipeItem.ingredient.unit
+              );
+              const totalRequired = convertedQty * item.quantity;
               if (recipeItem.ingredient.stock < totalRequired) {
                 callback({
                   success: false,
-                  message: `Insufficient stock for ingredient: ${recipeItem.ingredient.name}. Available: ${recipeItem.ingredient.stock} ${recipeItem.ingredient.unit}, Required: ${totalRequired} ${recipeItem.ingredient.unit}`,
+                  message: `Insufficient stock for ingredient: ${recipeItem.ingredient.name}. Available: ${recipeItem.ingredient.stock} ${recipeItem.ingredient.unit}, Required: ${totalRequired.toFixed(2)} ${recipeItem.ingredient.unit}`,
                 });
                 return;
               }
@@ -152,9 +185,14 @@ const initializeSocket = (io) => {
           const product = products.find((p) => p.id === item.productId);
           
           if (product.recipe && product.recipe.length > 0) {
-            // Deduct ingredients
+            // Deduct ingredients with unit conversion
             for (const recipeItem of product.recipe) {
-              const totalRequired = recipeItem.quantityRequired * item.quantity;
+              const convertedQty = convertToStorageUnit(
+                recipeItem.quantityRequired,
+                recipeItem.unit,
+                recipeItem.ingredient.unit
+              );
+              const totalRequired = convertedQty * item.quantity;
               await prisma.ingredient.update({
                 where: { id: recipeItem.ingredientId },
                 data: { stock: { decrement: totalRequired } },

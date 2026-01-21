@@ -34,8 +34,9 @@ app.use(cors({
   origin: config.cors.origins,
   credentials: true,
 }));
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+// Increase body limit for base64 image uploads
+app.use(express.json({ limit: '50mb' }));
+app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
 // Request logging in development
 if (config.nodeEnv === 'development') {

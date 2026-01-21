@@ -1,5 +1,13 @@
 const prisma = require('../config/database');
 
+// Size configurations by category
+const SIZE_CONFIG = {
+  Pizza: ['Small', 'Medium', 'Large', 'Extra Large'],
+  Pasta: ['Regular', 'Large'],
+  Burgers: ['Single', 'Double'],
+  Drinks: ['Small', 'Medium', 'Large'],
+};
+
 // Helper to calculate product cost based on recipe
 const calculateProductCost = (product) => {
   if (!product.recipe || product.recipe.length === 0) return 0;
@@ -8,7 +16,7 @@ const calculateProductCost = (product) => {
   }, 0);
 };
 
-// Get all products (with inventory and recipe cost)
+// Get all products (with variants and recipe cost)
 const getAllProducts = async (req, res, next) => {
   try {
     const { category, search, active } = req.query;
@@ -33,7 +41,9 @@ const getAllProducts = async (req, res, next) => {
     const products = await prisma.product.findMany({
       where,
       include: {
-        inventory: true,
+        variants: {
+          orderBy: { price: 'asc' }
+        },
         recipe: {
           include: { ingredient: true }
         }
@@ -44,7 +54,9 @@ const getAllProducts = async (req, res, next) => {
     // Add calculated cost to response
     const productsWithCost = products.map(p => ({
       ...p,
-      calculatedCost: calculateProductCost(p)
+      calculatedCost: calculateProductCost(p),
+      // For backward compatibility, use basePrice as price
+      price: p.basePrice
     }));
 
     res.json({
@@ -64,7 +76,9 @@ const getProduct = async (req, res, next) => {
     const product = await prisma.product.findUnique({
       where: { id },
       include: { 
-        inventory: true,
+        variants: {
+          orderBy: { price: 'asc' }
+        },
         recipe: {
           include: { ingredient: true }
         }
@@ -82,7 +96,8 @@ const getProduct = async (req, res, next) => {
       success: true,
       data: {
         ...product,
-        calculatedCost: calculateProductCost(product)
+        calculatedCost: calculateProductCost(product),
+        price: product.basePrice
       },
     });
   } catch (error) {
@@ -93,31 +108,52 @@ const getProduct = async (req, res, next) => {
 // Create product (Admin only)
 const createProduct = async (req, res, next) => {
   try {
-    // recipeData should be an array of { ingredientId, quantityRequired }
-    const { name, description, price, image, category, ingredients, recipeData, initialStock, lowStockThreshold } = req.body;
+    const { 
+      name, 
+      description, 
+      basePrice,
+      price, // Backward compatibility
+      image, 
+      category, 
+      ingredients, 
+      recipeData, 
+      hasSizes,
+      variants // Array of { size, price, isDefault }
+    } = req.body;
+
+    // Determine if this category supports sizes
+    const categoryHasSizes = hasSizes || (category && SIZE_CONFIG[category]);
+    const finalBasePrice = parseFloat(basePrice || price || 0);
 
     // Build the create query
     const createData = {
-        name,
-        description,
-        price: parseFloat(price),
-        image,
-        category,
-        ingredients: ingredients || [], // legacy support
-        inventory: {
-          create: {
-            quantity: initialStock ? parseInt(initialStock) : 0,
-            lowStockThreshold: lowStockThreshold ? parseInt(lowStockThreshold) : 10,
-          },
-        },
+      name,
+      description,
+      basePrice: finalBasePrice,
+      image,
+      category,
+      hasSizes: categoryHasSizes && variants && variants.length > 0,
+      ingredients: ingredients || [],
     };
+
+    // Add variants if provided
+    if (variants && Array.isArray(variants) && variants.length > 0) {
+      createData.variants = {
+        create: variants.map(v => ({
+          size: v.size,
+          price: parseFloat(v.price),
+          isDefault: v.isDefault || false
+        }))
+      };
+    }
 
     // Add recipe if provided
     if (recipeData && Array.isArray(recipeData) && recipeData.length > 0) {
       createData.recipe = {
         create: recipeData.map(item => ({
           ingredientId: item.ingredientId,
-          quantityRequired: parseFloat(item.quantityRequired)
+          quantityRequired: parseFloat(item.quantityRequired),
+          unit: item.unit || null
         }))
       };
     }
@@ -125,7 +161,7 @@ const createProduct = async (req, res, next) => {
     const product = await prisma.product.create({
       data: createData,
       include: { 
-        inventory: true,
+        variants: true,
         recipe: { include: { ingredient: true } }
       },
     });
@@ -133,13 +169,13 @@ const createProduct = async (req, res, next) => {
     // Emit socket event for new product
     const io = req.app.get('io');
     if (io) {
-      io.emit('product_added', product);
+      io.emit('product_added', { ...product, price: product.basePrice });
     }
 
     res.status(201).json({
       success: true,
       message: 'Product created successfully.',
-      data: product,
+      data: { ...product, price: product.basePrice },
     });
   } catch (error) {
     next(error);
@@ -150,40 +186,75 @@ const createProduct = async (req, res, next) => {
 const updateProduct = async (req, res, next) => {
   try {
     const { id } = req.params;
-    const { name, description, price, image, category, ingredients, recipeData, isActive } = req.body;
+    const { 
+      name, 
+      description, 
+      basePrice,
+      price, 
+      image, 
+      category, 
+      ingredients, 
+      recipeData, 
+      isActive,
+      hasSizes,
+      variants
+    } = req.body;
 
     const updateData = {
-        name,
-        description,
-        price: price ? parseFloat(price) : undefined,
-        image,
-        category,
-        ingredients, // legacy
-        isActive,
+      name,
+      description,
+      basePrice: basePrice ? parseFloat(basePrice) : (price ? parseFloat(price) : undefined),
+      image,
+      category,
+      ingredients,
+      isActive,
+      hasSizes,
     };
 
-    // If recipeData is provided, we need to replace the old recipe
+    // If variants is provided, replace old variants
+    if (variants && Array.isArray(variants)) {
+      // First delete existing variants
+      await prisma.productVariant.deleteMany({
+        where: { productId: id }
+      });
+      
+      // Create new variants if any
+      if (variants.length > 0) {
+        updateData.variants = {
+          create: variants.map(v => ({
+            size: v.size,
+            price: parseFloat(v.price),
+            isDefault: v.isDefault || false
+          }))
+        };
+        updateData.hasSizes = true;
+      } else {
+        updateData.hasSizes = false;
+      }
+    }
+
+    // If recipeData is provided, replace the old recipe
     if (recipeData && Array.isArray(recipeData)) {
-       // First delete existing recipe items
-       await prisma.productRecipe.deleteMany({
-         where: { productId: id }
-       });
+      await prisma.productRecipe.deleteMany({
+        where: { productId: id }
+      });
        
-       // Then create new ones in the update (using 'create' within 'recipe' relation update is not direct replacement usually without deleteMany first, but managing via nested writes)
-       // Prisma update: deleteMany and create logic
-       updateData.recipe = {
-         create: recipeData.map(item => ({
+      if (recipeData.length > 0) {
+        updateData.recipe = {
+          create: recipeData.map(item => ({
             ingredientId: item.ingredientId,
-            quantityRequired: parseFloat(item.quantityRequired)
-         }))
-       };
+            quantityRequired: parseFloat(item.quantityRequired),
+            unit: item.unit || null
+          }))
+        };
+      }
     }
 
     const product = await prisma.product.update({
       where: { id },
       data: updateData,
       include: { 
-        inventory: true,
+        variants: true,
         recipe: { include: { ingredient: true } }
       },
     });
@@ -191,13 +262,13 @@ const updateProduct = async (req, res, next) => {
     // Emit socket event for product update
     const io = req.app.get('io');
     if (io) {
-      io.emit('product_updated', product);
+      io.emit('product_updated', { ...product, price: product.basePrice });
     }
 
     res.json({
       success: true,
       message: 'Product updated successfully.',
-      data: product,
+      data: { ...product, price: product.basePrice },
     });
   } catch (error) {
     next(error);
@@ -228,10 +299,27 @@ const deleteProduct = async (req, res, next) => {
   }
 };
 
+// Get available sizes for a category
+const getCategorySizes = (req, res) => {
+  const { category } = req.params;
+  const sizes = SIZE_CONFIG[category] || [];
+  
+  res.json({
+    success: true,
+    data: {
+      category,
+      sizes,
+      hasSizes: sizes.length > 0
+    }
+  });
+};
+
 module.exports = {
   getAllProducts,
   getProduct,
   createProduct,
   updateProduct,
   deleteProduct,
+  getCategorySizes,
+  SIZE_CONFIG,
 };
