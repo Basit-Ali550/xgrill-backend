@@ -1,187 +1,87 @@
-const prisma = require('../config/database');
+import prisma from '../config/database.js';
+import catchAsync from '../utils/catchAsync.js';
+import { sendSuccess, sendCreated, sendNotFound } from '../utils/responseHelper.js';
+import { emit } from '../utils/socketEmitter.js';
 
 // Get all deals
-const getAllDeals = async (req, res, next) => {
-  try {
-    const { active } = req.query;
+export const getAllDeals = catchAsync(async (req, res) => {
+  const { active } = req.query;
 
-    const where = {};
-    if (active !== undefined) {
-      where.isActive = active === 'true';
-    }
-
-    const deals = await prisma.deal.findMany({
-      where,
-      orderBy: { createdAt: 'desc' },
-    });
-
-    res.json({
-      success: true,
-      data: deals,
-    });
-  } catch (error) {
-    next(error);
+  const where = {};
+  if (active !== undefined) {
+    where.isActive = active === 'true';
   }
-};
+
+  const deals = await prisma.deal.findMany({
+    where,
+    orderBy: { createdAt: 'desc' },
+  });
+
+  return sendSuccess(res, deals);
+});
 
 // Get single deal
-const getDeal = async (req, res, next) => {
-  try {
-    const { id } = req.params;
+export const getDeal = catchAsync(async (req, res) => {
+  const { id } = req.params;
 
-    const deal = await prisma.deal.findUnique({
-      where: { id },
-    });
+  const deal = await prisma.deal.findUnique({ where: { id } });
 
-    if (!deal) {
-      return res.status(404).json({
-        success: false,
-        message: 'Deal not found.',
-      });
-    }
+  if (!deal) return sendNotFound(res, 'Deal');
 
-    res.json({
-      success: true,
-      data: deal,
-    });
-  } catch (error) {
-    next(error);
-  }
-};
+  return sendSuccess(res, deal);
+});
 
-// Create deal (Admin only)
-const createDeal = async (req, res, next) => {
-  try {
-    const { 
-      name, 
-      description, 
-      image, 
-      originalPrice,
-      dealPrice,
-      products,
-      isActive,
-      validFrom,
-      validUntil
-    } = req.body;
+// Create deal
+export const createDeal = catchAsync(async (req, res) => {
+  const { name, description, image, originalPrice, dealPrice, products, isActive, validFrom, validUntil } = req.body;
 
-    const deal = await prisma.deal.create({
-      data: {
-        name,
-        description,
-        image,
-        originalPrice: parseFloat(originalPrice) || 0,
-        dealPrice: parseFloat(dealPrice) || 0,
-        products: products || [],
-        isActive: isActive !== undefined ? isActive : true,
-        validFrom: validFrom ? new Date(validFrom) : null,
-        validUntil: validUntil ? new Date(validUntil) : null,
-      },
-    });
+  const deal = await prisma.deal.create({
+    data: {
+      name, description, image,
+      originalPrice: parseFloat(originalPrice) || 0,
+      dealPrice: parseFloat(dealPrice) || 0,
+      products: products || [],
+      isActive: isActive !== undefined ? isActive : true,
+      validFrom: validFrom ? new Date(validFrom) : null,
+      validUntil: validUntil ? new Date(validUntil) : null,
+    },
+  });
 
-    // Emit socket event for new deal
-    const io = req.app.get('io');
-    if (io) {
-      io.emit('deal_added', deal);
-    }
+  emit(req, 'deal_added', deal);
 
-    res.status(201).json({
-      success: true,
-      message: 'Deal created successfully.',
-      data: deal,
-    });
-  } catch (error) {
-    next(error);
-  }
-};
+  return sendCreated(res, deal, 'Deal created successfully.');
+});
 
-// Update deal (Admin only)
-const updateDeal = async (req, res, next) => {
-  try {
-    const { id } = req.params;
-    const { 
-      name, 
-      description, 
-      image, 
-      originalPrice,
-      dealPrice,
-      products,
-      isActive,
-      validFrom,
-      validUntil
-    } = req.body;
+// Update deal
+export const updateDeal = catchAsync(async (req, res) => {
+  const { id } = req.params;
+  const { name, description, image, originalPrice, dealPrice, products, isActive, validFrom, validUntil } = req.body;
 
-    const updateData = {
-      name,
-      description,
-      image,
-      isActive,
-    };
+  const updateData = { name, description, image, isActive };
 
-    if (originalPrice !== undefined) {
-      updateData.originalPrice = parseFloat(originalPrice);
-    }
-    if (dealPrice !== undefined) {
-      updateData.dealPrice = parseFloat(dealPrice);
-    }
-    if (products !== undefined) {
-      updateData.products = products;
-    }
-    if (validFrom !== undefined) {
-      updateData.validFrom = validFrom ? new Date(validFrom) : null;
-    }
-    if (validUntil !== undefined) {
-      updateData.validUntil = validUntil ? new Date(validUntil) : null;
-    }
+  if (originalPrice !== undefined) updateData.originalPrice = parseFloat(originalPrice);
+  if (dealPrice !== undefined) updateData.dealPrice = parseFloat(dealPrice);
+  if (products !== undefined) updateData.products = products;
+  if (validFrom !== undefined) updateData.validFrom = validFrom ? new Date(validFrom) : null;
+  if (validUntil !== undefined) updateData.validUntil = validUntil ? new Date(validUntil) : null;
 
-    const deal = await prisma.deal.update({
-      where: { id },
-      data: updateData,
-    });
+  const deal = await prisma.deal.update({
+    where: { id },
+    data: updateData,
+  });
 
-    // Emit socket event
-    const io = req.app.get('io');
-    if (io) {
-      io.emit('deal_updated', deal);
-    }
+  emit(req, 'deal_updated', deal);
 
-    res.json({
-      success: true,
-      message: 'Deal updated successfully.',
-      data: deal,
-    });
-  } catch (error) {
-    next(error);
-  }
-};
+  return sendSuccess(res, deal, 'Deal updated successfully.');
+});
 
-// Delete deal (Admin only)
-const deleteDeal = async (req, res, next) => {
-  try {
-    const { id } = req.params;
+// Delete deal
+export const deleteDeal = catchAsync(async (req, res) => {
+  const { id } = req.params;
 
-    await prisma.deal.delete({
-      where: { id },
-    });
+  await prisma.deal.delete({ where: { id } });
 
-    // Emit socket event
-    const io = req.app.get('io');
-    if (io) {
-      io.emit('deal_deleted', { id });
-    }
+  emit(req, 'deal_deleted', { id });
 
-    res.json({
-      success: true,
-      message: 'Deal deleted successfully.',
-    });
-  } catch (error) {
-    next(error);
-  }
-};
-
-module.exports = {
-  getAllDeals,
-  getDeal,
-  createDeal,
-  updateDeal,
-  deleteDeal,
-};
+  return sendSuccess(res, null, 'Deal deleted successfully.');
+});

@@ -1,13 +1,13 @@
-const express = require('express');
-const router = express.Router();
+import express from 'express';
+import authRoutes from './authRoutes.js';
+import productRoutes from './productRoutes.js';
+import inventoryRoutes from './inventoryRoutes.js';
+import orderRoutes from './orderRoutes.js';
+import ingredientRoutes from './ingredientRoutes.js';
+import uploadRoutes from './uploadRoutes.js';
+import dealRoutes from './dealRoutes.js';
 
-const authRoutes = require('./authRoutes');
-const productRoutes = require('./productRoutes');
-const inventoryRoutes = require('./inventoryRoutes');
-const orderRoutes = require('./orderRoutes');
-const ingredientRoutes = require('./ingredientRoutes');
-const uploadRoutes = require('./uploadRoutes');
-const dealRoutes = require('./dealRoutes');
+const router = express.Router();
 
 router.use('/auth', authRoutes);
 router.use('/products', productRoutes);
@@ -17,10 +17,9 @@ router.use('/ingredients', ingredientRoutes);
 router.use('/upload', uploadRoutes);
 router.use('/deals', dealRoutes);
 
-
 // Health check
 router.get('/health', (req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
 });
 
-module.exports = router;
+export default router;

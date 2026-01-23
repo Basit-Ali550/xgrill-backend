@@ -1,22 +1,13 @@
-const express = require('express');
-const router = express.Router();
-const {
-  getAllDeals,
-  getDeal,
-  createDeal,
-  updateDeal,
-  deleteDeal,
-} = require('../controllers/dealController');
-const { authenticate, adminOnly } = require('../middlewares/auth');
+import express from 'express';
+import { getAllDeals, getDeal, createDeal, updateDeal, deleteDeal } from '../controllers/dealController.js';
+import { authenticate, adminOnly } from '../middlewares/auth.js';
 
-// Public routes
+const router = express.Router();
+
 router.get('/', getAllDeals);
 router.get('/:id', getDeal);
-
-// Admin only routes
 router.post('/', authenticate, adminOnly, createDeal);
 router.put('/:id', authenticate, adminOnly, updateDeal);
 router.delete('/:id', authenticate, adminOnly, deleteDeal);
 
-module.exports = router;
-
+export default router;

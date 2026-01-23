@@ -1,250 +1,124 @@
-const prisma = require('../config/database');
+import prisma from '../config/database.js';
+import catchAsync from '../utils/catchAsync.js';
+import { sendSuccess, sendCreated, sendNotFound } from '../utils/responseHelper.js';
+import { emit } from '../utils/socketEmitter.js';
+import { checkLowStockAlert } from '../utils/stockHelpers.js';
 
 // Get all inventory
-const getAllInventory = async (req, res, next) => {
-  try {
-    const inventory = await prisma.inventory.findMany({
-      include: {
-        product: {
-          select: {
-            id: true,
-            name: true,
-            category: true,
-            brand: true,
-            unitType: true,
-            basePrice: true,
-            image: true,
-            isActive: true,
-            createdAt: true,
-          },
+export const getAllInventory = catchAsync(async (req, res) => {
+  const inventory = await prisma.inventory.findMany({
+    include: {
+      product: {
+        select: {
+          id: true, name: true, category: true, brand: true, unitType: true,
+          basePrice: true, image: true, isActive: true, createdAt: true,
         },
       },
-      orderBy: { updatedAt: 'desc' },
-    });
+    },
+    orderBy: { updatedAt: 'desc' },
+  });
 
-    res.json({
-      success: true,
-      data: inventory,
-    });
-  } catch (error) {
-    next(error);
-  }
-};
+  return sendSuccess(res, inventory);
+});
 
-// Create inventory item (this creates a product marked as inventory-only)
-const createInventoryItem = async (req, res, next) => {
-  try {
-    const {
-      name,
-      category,
-      brand,
-      unitType,
-      size,
-      basePrice,
-      quantity,
-      lowStockThreshold,
-      expiryDate,
-      isActive = true,
-    } = req.body;
+// Create inventory item
+export const createInventoryItem = catchAsync(async (req, res) => {
+  const { name, category, brand, unitType, size, basePrice, quantity, lowStockThreshold, expiryDate, isActive = true } = req.body;
 
-    // Create product with isInventoryOnly = true
-    const product = await prisma.product.create({
-      data: {
-        name,
-        category,
-        brand,
-        unitType,
-        basePrice: parseFloat(basePrice) || 0,
-        isActive,
-        isInventoryOnly: true, // This ensures it doesn't show in products page
-        inventory: {
-          create: {
-            quantity: quantity ? parseFloat(quantity) : 0,
-            lowStockThreshold: lowStockThreshold ? parseFloat(lowStockThreshold) : 10,
-            expiryDate: expiryDate ? new Date(expiryDate) : null,
-          },
+  const product = await prisma.product.create({
+    data: {
+      name, category, brand, unitType,
+      basePrice: parseFloat(basePrice) || 0,
+      isActive,
+      isInventoryOnly: true,
+      inventory: {
+        create: {
+          quantity: quantity ? parseFloat(quantity) : 0,
+          lowStockThreshold: lowStockThreshold ? parseFloat(lowStockThreshold) : 10,
+          expiryDate: expiryDate ? new Date(expiryDate) : null,
         },
-        // Store size in variants if provided
-        ...(size && {
-          variants: {
-            create: {
-              size,
-              price: parseFloat(basePrice) || 0,
-              isDefault: true,
-            },
-          },
-        }),
       },
-      include: {
-        inventory: true,
-        variants: true,
-      },
-    });
+      ...(size && {
+        variants: { create: { size, price: parseFloat(basePrice) || 0, isDefault: true } },
+      }),
+    },
+    include: { inventory: true, variants: true },
+  });
 
-    // Emit socket event
-    const io = req.app.get('io');
-    if (io) {
-      io.emit('inventory_added', product);
-    }
+  emit(req, 'inventory_added', product);
 
-    res.status(201).json({
-      success: true,
-      message: 'Inventory item created successfully.',
-      data: product,
-    });
-  } catch (error) {
-    next(error);
-  }
-};
+  return sendCreated(res, product, 'Inventory item created successfully.');
+});
 
 // Get low stock items
-const getLowStock = async (req, res, next) => {
-  try {
-    const lowStockItems = await prisma.$queryRaw`
-      SELECT i.*, p.name, p.category, p."basePrice" as price, p.image
-      FROM inventory i
-      JOIN products p ON i."productId" = p.id
-      WHERE i.quantity <= i."lowStockThreshold"
-    `;
+export const getLowStock = catchAsync(async (req, res) => {
+  const lowStockItems = await prisma.$queryRaw`
+    SELECT i.*, p.name, p.category, p."basePrice" as price, p.image
+    FROM inventory i
+    JOIN products p ON i."productId" = p.id
+    WHERE i.quantity <= i."lowStockThreshold"
+  `;
 
-    res.json({
-      success: true,
-      data: lowStockItems,
-    });
-  } catch (error) {
-    next(error);
+  return sendSuccess(res, lowStockItems);
+});
+
+// Update inventory
+export const updateInventory = catchAsync(async (req, res) => {
+  const { id } = req.params;
+  const { quantity, lowStockThreshold } = req.body;
+
+  const inventory = await prisma.inventory.update({
+    where: { id },
+    data: {
+      quantity: quantity !== undefined ? parseInt(quantity) : undefined,
+      lowStockThreshold: lowStockThreshold !== undefined ? parseInt(lowStockThreshold) : undefined,
+    },
+    include: { product: true },
+  });
+
+  const io = req.app.get('io');
+  if (io) {
+    io.emit('inventory_update', inventory);
+    checkLowStockAlert(inventory, io);
   }
-};
 
-// Update inventory quantity
-const updateInventory = async (req, res, next) => {
-  try {
-    const { id } = req.params;
-    const { quantity, lowStockThreshold } = req.body;
+  return sendSuccess(res, inventory, 'Inventory updated successfully.');
+});
 
-    const inventory = await prisma.inventory.update({
-      where: { id },
-      data: {
-        quantity: quantity !== undefined ? parseInt(quantity) : undefined,
-        lowStockThreshold: lowStockThreshold !== undefined ? parseInt(lowStockThreshold) : undefined,
-      },
-      include: {
-        product: true,
-      },
-    });
+// Adjust inventory
+export const adjustInventory = catchAsync(async (req, res) => {
+  const { productId } = req.params;
+  const { adjustment } = req.body;
 
-    const io = req.app.get('io');
-    if (io) {
-      // Emit inventory update
-      io.emit('inventory_update', inventory);
+  const inventory = await prisma.inventory.update({
+    where: { productId },
+    data: { quantity: { increment: parseInt(adjustment) } },
+    include: { product: true },
+  });
 
-      // Check for low stock alert
-      if (inventory.quantity <= inventory.lowStockThreshold) {
-        io.emit('low_stock_alert', {
-          productId: inventory.productId,
-          productName: inventory.product.name,
-          quantity: inventory.quantity,
-          threshold: inventory.lowStockThreshold,
-        });
-      }
-    }
-
-    res.json({
-      success: true,
-      message: 'Inventory updated successfully.',
-      data: inventory,
-    });
-  } catch (error) {
-    next(error);
+  const io = req.app.get('io');
+  if (io) {
+    io.emit('inventory_update', inventory);
+    checkLowStockAlert(inventory, io);
   }
-};
 
-// Adjust inventory (add/subtract)
-const adjustInventory = async (req, res, next) => {
-  try {
-    const { productId } = req.params;
-    const { adjustment, reason } = req.body; // adjustment can be positive or negative
+  return sendSuccess(res, inventory, `Inventory adjusted by ${adjustment}.`);
+});
 
-    const inventory = await prisma.inventory.update({
-      where: { productId },
-      data: {
-        quantity: {
-          increment: parseInt(adjustment),
-        },
-      },
-      include: {
-        product: true,
-      },
-    });
+// Delete inventory item
+export const deleteInventoryItem = catchAsync(async (req, res) => {
+  const { id } = req.params;
 
-    const io = req.app.get('io');
-    if (io) {
-      io.emit('inventory_update', inventory);
+  const inventory = await prisma.inventory.findUnique({
+    where: { id },
+    include: { product: true },
+  });
 
-      // Check for low stock alert
-      if (inventory.quantity <= inventory.lowStockThreshold) {
-        io.emit('low_stock_alert', {
-          productId: inventory.productId,
-          productName: inventory.product.name,
-          quantity: inventory.quantity,
-          threshold: inventory.lowStockThreshold,
-        });
-      }
-    }
+  if (!inventory) return sendNotFound(res, 'Inventory item');
 
-    res.json({
-      success: true,
-      message: `Inventory adjusted by ${adjustment}.`,
-      data: inventory,
-    });
-  } catch (error) {
-    next(error);
-  }
-};
+  await prisma.product.delete({ where: { id: inventory.productId } });
 
-// Delete inventory item and its associated product
-const deleteInventoryItem = async (req, res, next) => {
-  try {
-    const { id } = req.params;
+  emit(req, 'inventory_deleted', { id, productId: inventory.productId });
 
-    // Get inventory item to find productId
-    const inventory = await prisma.inventory.findUnique({
-      where: { id },
-      include: { product: true },
-    });
-
-    if (!inventory) {
-      return res.status(404).json({
-        success: false,
-        message: 'Inventory item not found.',
-      });
-    }
-
-    // Delete the product (this will cascade delete inventory due to relation)
-    await prisma.product.delete({
-      where: { id: inventory.productId },
-    });
-
-    // Emit socket event
-    const io = req.app.get('io');
-    if (io) {
-      io.emit('inventory_deleted', { id, productId: inventory.productId });
-    }
-
-    res.json({
-      success: true,
-      message: 'Inventory item deleted successfully.',
-    });
-  } catch (error) {
-    next(error);
-  }
-};
-
-module.exports = {
-  getAllInventory,
-  createInventoryItem,
-  getLowStock,
-  updateInventory,
-  adjustInventory,
-  deleteInventoryItem,
-};
+  return sendSuccess(res, null, 'Inventory item deleted successfully.');
+});

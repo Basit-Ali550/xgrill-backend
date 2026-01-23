@@ -1,179 +1,175 @@
-const prisma = require('../config/database');
+import prisma from '../config/database.js';
+import catchAsync from '../utils/catchAsync.js';
+import { sendSuccess, sendCreated, sendNotFound } from '../utils/responseHelper.js';
+import { emit } from '../utils/socketEmitter.js';
+import { SIZE_CONFIG, DIRECT_SALE_CATEGORIES } from '../utils/constants.js';
+import { calculateProductCost } from '../utils/stockHelpers.js';
 
-// Size configurations by category
-const SIZE_CONFIG = {
-  Pizza: ['Small', 'Medium', 'Large', 'Extra Large'],
-  Pasta: ['Regular', 'Large'],
-  Burgers: ['Single', 'Double'],
-  Drinks: ['Small', 'Medium', 'Large'],
-};
+// Get all products
+export const getAllProducts = catchAsync(async (req, res) => {
+  const { category, search, active } = req.query;
 
-// Helper to calculate product cost based on recipe
-const calculateProductCost = (product) => {
-  if (!product.recipe || product.recipe.length === 0) return 0;
-  return product.recipe.reduce((total, item) => {
-    return total + (item.quantityRequired * item.ingredient.costPerUnit);
-  }, 0);
-};
+  const where = {};
 
-// Get all products (with variants and recipe cost)
-const getAllProducts = async (req, res, next) => {
-  try {
-    const { category, search, active } = req.query;
-
-    const where = {};
-
-    if (category) {
-      where.category = category;
-    }
-
-    if (search) {
-      where.OR = [
-        { name: { contains: search, mode: 'insensitive' } },
-        { description: { contains: search, mode: 'insensitive' } },
-      ];
-    }
-
-    if (active !== undefined) {
-      where.isActive = active === 'true';
-    }
-
-    // By default, exclude inventory-only items from products list
-    where.isInventoryOnly = false;
-
-    const products = await prisma.product.findMany({
-      where,
-      include: {
-        variants: {
-          orderBy: { price: 'asc' }
-        },
-        recipe: {
-          include: { ingredient: true }
-        }
-      },
-      orderBy: { createdAt: 'desc' },
-    });
-    
-    // Add calculated cost to response
-    const productsWithCost = products.map(p => ({
-      ...p,
-      calculatedCost: calculateProductCost(p),
-      // For backward compatibility, use basePrice as price
-      price: p.basePrice
-    }));
-
-    res.json({
-      success: true,
-      data: productsWithCost,
-    });
-  } catch (error) {
-    next(error);
+  if (category) {
+    where.category = category;
   }
-};
+
+  if (search) {
+    where.OR = [
+      { name: { contains: search, mode: 'insensitive' } },
+      { description: { contains: search, mode: 'insensitive' } },
+    ];
+  }
+
+  if (active !== undefined) {
+    where.isActive = active === 'true';
+  }
+
+  where.isInventoryOnly = false;
+
+  const products = await prisma.product.findMany({
+    where,
+    include: {
+      variants: { orderBy: { price: 'asc' } },
+      recipe: { include: { ingredient: true } }
+    },
+    orderBy: { createdAt: 'desc' },
+  });
+  
+  const productsWithCost = products.map(p => ({
+    ...p,
+    calculatedCost: calculateProductCost(p),
+    price: p.basePrice
+  }));
+
+  return sendSuccess(res, productsWithCost);
+});
 
 // Get single product
-const getProduct = async (req, res, next) => {
-  try {
-    const { id } = req.params;
+export const getProduct = catchAsync(async (req, res) => {
+  const { id } = req.params;
 
-    const product = await prisma.product.findUnique({
-      where: { id },
-      include: { 
-        variants: {
-          orderBy: { price: 'asc' }
-        },
-        recipe: {
-          include: { ingredient: true }
-        }
-      },
-    });
+  const product = await prisma.product.findUnique({
+    where: { id },
+    include: { 
+      variants: { orderBy: { price: 'asc' } },
+      recipe: { include: { ingredient: true } }
+    },
+  });
 
-    if (!product) {
-      return res.status(404).json({
-        success: false,
-        message: 'Product not found.',
-      });
-    }
-
-    res.json({
-      success: true,
-      data: {
-        ...product,
-        calculatedCost: calculateProductCost(product),
-        price: product.basePrice
-      },
-    });
-  } catch (error) {
-    next(error);
+  if (!product) {
+    return sendNotFound(res, 'Product');
   }
-};
 
-// Create product (Admin only)
-const createProduct = async (req, res, next) => {
-  try {
-    const { 
-      name, 
-      description, 
-      basePrice,
-      price, // Backward compatibility
-      image, 
-      category, 
-      brand,       // New field
-      unitType,    // New field
-      ingredients, 
-      recipeData, 
-      hasSizes,
-      variants, // Array of { size, price, isDefault }
-      quantity, // Opening stock
-      lowStockThreshold,
-      expiryDate
-    } = req.body;
+  return sendSuccess(res, {
+    ...product,
+    calculatedCost: calculateProductCost(product),
+    price: product.basePrice
+  });
+});
 
-    // Determine if this category supports sizes
-    const categoryHasSizes = hasSizes || (category && SIZE_CONFIG[category]);
-    const finalBasePrice = parseFloat(basePrice || price || 0);
+// Create product
+export const createProduct = catchAsync(async (req, res) => {
+  const { 
+    name, description, basePrice, price, image, category, brand, unitType,
+    ingredients, recipeData, hasSizes, variants, quantity, lowStockThreshold, expiryDate
+  } = req.body;
 
-    // Build the create query
-    const createData = {
-      name,
-      description,
-      basePrice: finalBasePrice,
-      image,
-      category,
-      brand,
-      unitType,
-      hasSizes: categoryHasSizes && variants && variants.length > 0,
-      ingredients: ingredients || [],
+  const categoryHasSizes = hasSizes || (category && SIZE_CONFIG[category]);
+  const finalBasePrice = parseFloat(basePrice || price || 0);
+
+  const createData = {
+    name, description, basePrice: finalBasePrice, image, category, brand, unitType,
+    hasSizes: categoryHasSizes && variants && variants.length > 0,
+    ingredients: ingredients || [],
+  };
+
+  if (DIRECT_SALE_CATEGORIES.includes(category) || unitType) {
+    createData.inventory = {
+      create: {
+        quantity: quantity ? parseFloat(quantity) : 0,
+        lowStockThreshold: lowStockThreshold ? parseFloat(lowStockThreshold) : 10,
+        expiryDate: expiryDate ? new Date(expiryDate) : null
+      }
     };
+  }
 
-    // Helper: Direct sale categories
-    const directCategories = ['Drink', 'Drinks', 'Water', 'Snack', 'Dessert', 'Beverage', 'Packed'];
+  if (variants && Array.isArray(variants) && variants.length > 0) {
+    createData.variants = {
+      create: variants.map(v => ({
+        size: v.size,
+        price: parseFloat(v.price),
+        isDefault: v.isDefault || false
+      }))
+    };
+  }
+
+  if (recipeData && Array.isArray(recipeData) && recipeData.length > 0) {
+    createData.recipe = {
+      create: recipeData.map(item => ({
+        ingredientId: item.ingredientId,
+        quantityRequired: parseFloat(item.quantityRequired),
+        unit: item.unit || null
+      }))
+    };
+  }
+
+  const product = await prisma.product.create({
+    data: createData,
+    include: { variants: true, recipe: { include: { ingredient: true } }, inventory: true },
+  });
+
+  emit(req, 'product_added', { ...product, price: product.basePrice });
+
+  return sendCreated(res, { ...product, price: product.basePrice }, 'Product created successfully.');
+});
+
+// Update product
+export const updateProduct = catchAsync(async (req, res) => {
+  const { id } = req.params;
+  const { 
+    name, description, basePrice, price, image, category, brand, unitType,
+    ingredients, recipeData, isActive, hasSizes, variants, expiryDate
+  } = req.body;
+
+  const updateData = {
+    name, description,
+    basePrice: basePrice ? parseFloat(basePrice) : (price ? parseFloat(price) : undefined),
+    image, category, brand, unitType, ingredients, isActive, hasSizes,
+  };
+
+  if (DIRECT_SALE_CATEGORIES.includes(category) || unitType) {
+    updateData.inventory = {
+      upsert: {
+        create: { quantity: 0, lowStockThreshold: 10, expiryDate: expiryDate ? new Date(expiryDate) : null },
+        update: { expiryDate: expiryDate ? new Date(expiryDate) : undefined }, 
+      }
+    };
+  }
+
+  if (variants && Array.isArray(variants)) {
+    await prisma.productVariant.deleteMany({ where: { productId: id } });
     
-    // If it's a direct sale item OR has a specific unit type (implying individual item), create inventory
-    if (directCategories.includes(category) || unitType) {
-      createData.inventory = {
-        create: {
-          quantity: quantity ? parseFloat(quantity) : 0,
-          lowStockThreshold: lowStockThreshold ? parseFloat(lowStockThreshold) : 10,
-          expiryDate: expiryDate ? new Date(expiryDate) : null
-        }
-      };
-    }
-
-    // Add variants if provided
-    if (variants && Array.isArray(variants) && variants.length > 0) {
-      createData.variants = {
+    if (variants.length > 0) {
+      updateData.variants = {
         create: variants.map(v => ({
           size: v.size,
           price: parseFloat(v.price),
           isDefault: v.isDefault || false
         }))
       };
+      updateData.hasSizes = true;
+    } else {
+      updateData.hasSizes = false;
     }
+  }
 
-    // Add recipe if provided
-    if (recipeData && Array.isArray(recipeData) && recipeData.length > 0) {
-      createData.recipe = {
+  if (recipeData && Array.isArray(recipeData)) {
+    await prisma.productRecipe.deleteMany({ where: { productId: id } });
+     
+    if (recipeData.length > 0) {
+      updateData.recipe = {
         create: recipeData.map(item => ({
           ingredientId: item.ingredientId,
           quantityRequired: parseFloat(item.quantityRequired),
@@ -181,193 +177,36 @@ const createProduct = async (req, res, next) => {
         }))
       };
     }
-
-    const product = await prisma.product.create({
-      data: createData,
-      include: { 
-        variants: true,
-        recipe: { include: { ingredient: true } },
-        inventory: true
-      },
-    });
-
-    // Emit socket event for new product
-    const io = req.app.get('io');
-    if (io) {
-      io.emit('product_added', { ...product, price: product.basePrice });
-    }
-
-    res.status(201).json({
-      success: true,
-      message: 'Product created successfully.',
-      data: { ...product, price: product.basePrice },
-    });
-  } catch (error) {
-    next(error);
   }
-};
 
-// Update product (Admin only)
-const updateProduct = async (req, res, next) => {
-  try {
-    const { id } = req.params;
-    const { 
-      name, 
-      description, 
-      basePrice,
-      price, 
-      image, 
-      category, 
-      brand,
-      unitType,
-      ingredients, 
-      recipeData, 
-      isActive,
-      hasSizes,
-      variants,
-      expiryDate // Can update expiry date
-    } = req.body;
+  const product = await prisma.product.update({
+    where: { id },
+    data: updateData,
+    include: { variants: true, recipe: { include: { ingredient: true } } },
+  });
 
-    const updateData = {
-      name,
-      description,
-      basePrice: basePrice ? parseFloat(basePrice) : (price ? parseFloat(price) : undefined),
-      image,
-      category,
-      brand,
-      unitType,
-      ingredients,
-      isActive,
-      hasSizes,
-    };
+  emit(req, 'product_updated', { ...product, price: product.basePrice });
 
-    // Using simplified check for direct categories same as creation
-    const directCategories = ['Drink', 'Drinks', 'Water', 'Snack', 'Dessert', 'Beverage', 'Packed'];
+  return sendSuccess(res, { ...product, price: product.basePrice }, 'Product updated successfully.');
+});
 
-    if (directCategories.includes(category) || unitType) {
-      updateData.inventory = {
-        upsert: {
-          create: { 
-            quantity: 0, 
-            lowStockThreshold: 10,
-            expiryDate: expiryDate ? new Date(expiryDate) : null
-          },
-          update: {
-            expiryDate: expiryDate ? new Date(expiryDate) : undefined
-          }, 
-        }
-      };
-    }
+// Delete product
+export const deleteProduct = catchAsync(async (req, res) => {
+  const { id } = req.params;
 
-    // If variants is provided, replace old variants
-    if (variants && Array.isArray(variants)) {
-      // First delete existing variants
-      await prisma.productVariant.deleteMany({
-        where: { productId: id }
-      });
-      
-      // Create new variants if any
-      if (variants.length > 0) {
-        updateData.variants = {
-          create: variants.map(v => ({
-            size: v.size,
-            price: parseFloat(v.price),
-            isDefault: v.isDefault || false
-          }))
-        };
-        updateData.hasSizes = true;
-      } else {
-        updateData.hasSizes = false;
-      }
-    }
+  await prisma.product.delete({ where: { id } });
 
-    // If recipeData is provided, replace the old recipe
-    if (recipeData && Array.isArray(recipeData)) {
-      await prisma.productRecipe.deleteMany({
-        where: { productId: id }
-      });
-       
-      if (recipeData.length > 0) {
-        updateData.recipe = {
-          create: recipeData.map(item => ({
-            ingredientId: item.ingredientId,
-            quantityRequired: parseFloat(item.quantityRequired),
-            unit: item.unit || null
-          }))
-        };
-      }
-    }
+  emit(req, 'product_deleted', { id });
 
-    const product = await prisma.product.update({
-      where: { id },
-      data: updateData,
-      include: { 
-        variants: true,
-        recipe: { include: { ingredient: true } }
-      },
-    });
+  return sendSuccess(res, null, 'Product deleted successfully.');
+});
 
-    // Emit socket event for product update
-    const io = req.app.get('io');
-    if (io) {
-      io.emit('product_updated', { ...product, price: product.basePrice });
-    }
-
-    res.json({
-      success: true,
-      message: 'Product updated successfully.',
-      data: { ...product, price: product.basePrice },
-    });
-  } catch (error) {
-    next(error);
-  }
-};
-
-// Delete product (Admin only)
-const deleteProduct = async (req, res, next) => {
-  try {
-    const { id } = req.params;
-
-    await prisma.product.delete({
-      where: { id },
-    });
-
-    // Emit socket event for product deletion
-    const io = req.app.get('io');
-    if (io) {
-      io.emit('product_deleted', { id });
-    }
-
-    res.json({
-      success: true,
-      message: 'Product deleted successfully.',
-    });
-  } catch (error) {
-    next(error);
-  }
-};
-
-// Get available sizes for a category
-const getCategorySizes = (req, res) => {
+// Get category sizes
+export const getCategorySizes = (req, res) => {
   const { category } = req.params;
   const sizes = SIZE_CONFIG[category] || [];
   
-  res.json({
-    success: true,
-    data: {
-      category,
-      sizes,
-      hasSizes: sizes.length > 0
-    }
-  });
+  return sendSuccess(res, { category, sizes, hasSizes: sizes.length > 0 });
 };
 
-module.exports = {
-  getAllProducts,
-  getProduct,
-  createProduct,
-  updateProduct,
-  deleteProduct,
-  getCategorySizes,
-  SIZE_CONFIG,
-};
+export { SIZE_CONFIG };

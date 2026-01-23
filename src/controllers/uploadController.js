@@ -1,148 +1,70 @@
-/**
- * Upload Controller
- * Handles image upload endpoints
- */
-const { uploadImage, uploadMultipleImages, deleteImage } = require('../utils/cloudinary');
+import { uploadImage, deleteImage } from '../utils/cloudinary.js';
+import catchAsync from '../utils/catchAsync.js';
+import { sendSuccess, sendError } from '../utils/responseHelper.js';
 
 // Upload single image
-const uploadSingleImage = async (req, res, next) => {
-  try {
-    if (!req.file) {
-      return res.status(400).json({
-        success: false,
-        message: 'No image file provided.',
-      });
-    }
+export const uploadSingleImage = catchAsync(async (req, res) => {
+  if (!req.file) return sendError(res, 'No image file provided.');
 
-    // Get folder from query or use default
-    const folder = req.query.folder || 'grill-x/products';
+  const folder = req.query.folder || 'grill-x/products';
+  const result = await uploadImage(req.file.buffer, { folder });
 
-    // Upload to Cloudinary
-    const result = await uploadImage(req.file.buffer, { folder });
-
-    res.json({
-      success: true,
-      message: 'Image uploaded successfully.',
-      data: {
-        url: result.secure_url,
-        publicId: result.public_id,
-        width: result.width,
-        height: result.height,
-        format: result.format,
-        bytes: result.bytes,
-      },
-    });
-  } catch (error) {
-    console.error('Upload error:', error);
-    next(error);
-  }
-};
+  return sendSuccess(res, {
+    url: result.secure_url,
+    publicId: result.public_id,
+    width: result.width,
+    height: result.height,
+    format: result.format,
+    bytes: result.bytes,
+  }, 'Image uploaded successfully.');
+});
 
 // Upload multiple images
-const uploadMultiImages = async (req, res, next) => {
-  try {
-    if (!req.files || req.files.length === 0) {
-      return res.status(400).json({
-        success: false,
-        message: 'No image files provided.',
-      });
-    }
+export const uploadMultiImages = catchAsync(async (req, res) => {
+  if (!req.files || req.files.length === 0) return sendError(res, 'No image files provided.');
 
-    const folder = req.query.folder || 'grill-x/products';
+  const folder = req.query.folder || 'grill-x/products';
+  const uploadPromises = req.files.map(file => uploadImage(file.buffer, { folder }));
+  const results = await Promise.all(uploadPromises);
 
-    // Upload all images to Cloudinary
-    const uploadPromises = req.files.map(file => 
-      uploadImage(file.buffer, { folder })
-    );
+  const uploadedImages = results.map(result => ({
+    url: result.secure_url,
+    publicId: result.public_id,
+    width: result.width,
+    height: result.height,
+    format: result.format,
+    bytes: result.bytes,
+  }));
 
-    const results = await Promise.all(uploadPromises);
+  return sendSuccess(res, uploadedImages, `${uploadedImages.length} image(s) uploaded successfully.`);
+});
 
-    const uploadedImages = results.map(result => ({
-      url: result.secure_url,
-      publicId: result.public_id,
-      width: result.width,
-      height: result.height,
-      format: result.format,
-      bytes: result.bytes,
-    }));
+// Upload base64 image
+export const uploadBase64Image = catchAsync(async (req, res) => {
+  const { image, folder = 'grill-x/products' } = req.body;
 
-    res.json({
-      success: true,
-      message: `${uploadedImages.length} image(s) uploaded successfully.`,
-      data: uploadedImages,
-    });
-  } catch (error) {
-    console.error('Upload error:', error);
-    next(error);
-  }
-};
+  if (!image) return sendError(res, 'No image data provided.');
 
-// Upload base64 image (useful for mobile apps)
-const uploadBase64Image = async (req, res, next) => {
-  try {
-    const { image, folder = 'grill-x/products' } = req.body;
+  const base64Image = image.startsWith('data:') ? image : `data:image/jpeg;base64,${image}`;
+  const result = await uploadImage(base64Image, { folder });
 
-    if (!image) {
-      return res.status(400).json({
-        success: false,
-        message: 'No image data provided.',
-      });
-    }
+  return sendSuccess(res, {
+    url: result.secure_url,
+    publicId: result.public_id,
+    width: result.width,
+    height: result.height,
+    format: result.format,
+    bytes: result.bytes,
+  }, 'Image uploaded successfully.');
+});
 
-    // Ensure proper base64 format
-    const base64Image = image.startsWith('data:') 
-      ? image 
-      : `data:image/jpeg;base64,${image}`;
+// Delete image
+export const removeImage = catchAsync(async (req, res) => {
+  const { publicId } = req.body;
 
-    // Upload to Cloudinary
-    const result = await uploadImage(base64Image, { folder });
+  if (!publicId) return sendError(res, 'Public ID is required.');
 
-    res.json({
-      success: true,
-      message: 'Image uploaded successfully.',
-      data: {
-        url: result.secure_url,
-        publicId: result.public_id,
-        width: result.width,
-        height: result.height,
-        format: result.format,
-        bytes: result.bytes,
-      },
-    });
-  } catch (error) {
-    console.error('Upload error:', error);
-    next(error);
-  }
-};
+  const result = await deleteImage(publicId);
 
-// Delete image from Cloudinary
-const removeImage = async (req, res, next) => {
-  try {
-    const { publicId } = req.body;
-
-    if (!publicId) {
-      return res.status(400).json({
-        success: false,
-        message: 'Public ID is required.',
-      });
-    }
-
-    const result = await deleteImage(publicId);
-
-    res.json({
-      success: true,
-      message: 'Image deleted successfully.',
-      data: result,
-    });
-  } catch (error) {
-    console.error('Delete error:', error);
-    next(error);
-  }
-};
-
-module.exports = {
-  uploadSingleImage,
-  uploadMultiImages,
-  uploadBase64Image,
-  removeImage,
-};
+  return sendSuccess(res, result, 'Image deleted successfully.');
+});

@@ -1,15 +1,13 @@
-const express = require('express');
+import express from 'express';
+import { getAllIngredients, createIngredient, updateIngredient, deleteIngredient, adjustStock } from '../controllers/ingredientController.js';
+import { authenticate, adminOnly } from '../middlewares/auth.js';
+
 const router = express.Router();
-const ingredientController = require('../controllers/ingredientController');
-const { authenticate, adminOnly } = require('../middlewares/auth');
 
-// All routes require authentication and admin privileges for now
-router.use(authenticate, adminOnly);
+router.get('/', authenticate, adminOnly, getAllIngredients);
+router.post('/', authenticate, adminOnly, createIngredient);
+router.put('/:id', authenticate, adminOnly, updateIngredient);
+router.delete('/:id', authenticate, adminOnly, deleteIngredient);
+router.put('/:id/adjust', authenticate, adminOnly, adjustStock);
 
-router.get('/', ingredientController.getAllIngredients);
-router.post('/', ingredientController.createIngredient);
-router.put('/:id', ingredientController.updateIngredient);
-router.patch('/:id/adjust', ingredientController.adjustStock);
-router.delete('/:id', ingredientController.deleteIngredient);
-
-module.exports = router;
+export default router;

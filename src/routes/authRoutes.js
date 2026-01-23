@@ -1,13 +1,11 @@
-const express = require('express');
+import express from 'express';
+import { register, login, getMe } from '../controllers/authController.js';
+import { authenticate } from '../middlewares/auth.js';
+
 const router = express.Router();
-const authController = require('../controllers/authController');
-const { authenticate } = require('../middlewares/auth');
 
-// Public routes
-router.post('/register', authController.register);
-router.post('/login', authController.login);
+router.post('/register', register);
+router.post('/login', login);
+router.get('/me', authenticate, getMe);
 
-// Protected routes
-router.get('/me', authenticate, authController.getMe);
-
-module.exports = router;
+export default router;

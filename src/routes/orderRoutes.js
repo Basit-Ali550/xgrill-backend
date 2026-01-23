@@ -1,19 +1,14 @@
-const express = require('express');
+import express from 'express';
+import { getAllOrders, getMyOrders, getOrder, placeOrder, updateOrderStatus, cancelOrder } from '../controllers/orderController.js';
+import { authenticate, adminOnly } from '../middlewares/auth.js';
+
 const router = express.Router();
-const orderController = require('../controllers/orderController');
-const { authenticate, adminOnly } = require('../middlewares/auth');
 
-// All order routes require authentication
-router.use(authenticate);
+router.get('/', authenticate, adminOnly, getAllOrders);
+router.get('/my', authenticate, getMyOrders);
+router.get('/:id', authenticate, getOrder);
+router.post('/', authenticate, placeOrder);
+router.put('/:id/status', authenticate, adminOnly, updateOrderStatus);
+router.put('/:id/cancel', authenticate, cancelOrder);
 
-// User routes
-router.get('/my-orders', orderController.getMyOrders);
-router.post('/', orderController.placeOrder);
-router.post('/:id/cancel', orderController.cancelOrder);
-
-// Admin routes
-router.get('/', adminOnly, orderController.getAllOrders);
-router.get('/:id', orderController.getOrder);
-router.patch('/:id/status', adminOnly, orderController.updateOrderStatus);
-
-module.exports = router;
+export default router;

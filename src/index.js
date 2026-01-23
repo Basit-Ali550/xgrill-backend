@@ -1,15 +1,14 @@
-require('dotenv').config();
+import 'dotenv/config';
+import express from 'express';
+import http from 'http';
+import cors from 'cors';
+import { Server } from 'socket.io';
 
-const express = require('express');
-const http = require('http');
-const cors = require('cors');
-const { Server } = require('socket.io');
-
-const config = require('./config');
-const routes = require('./routes');
-const { errorHandler, notFound } = require('./middlewares/errorHandler');
-const { initializeSocket } = require('./socket/socketHandler');
-const prisma = require('./config/database');
+import config from './config/index.js';
+import routes from './routes/index.js';
+import { errorHandler, notFound } from './middlewares/errorHandler.js';
+import { initializeSocket } from './socket/socketHandler.js';
+import prisma from './config/database.js';
 
 const app = express();
 const server = http.createServer(app);
@@ -34,7 +33,6 @@ app.use(cors({
   origin: config.cors.origins,
   credentials: true,
 }));
-// Increase body limit for base64 image uploads
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 

@@ -1,16 +1,14 @@
-const express = require('express');
+import express from 'express';
+import { getAllInventory, createInventoryItem, getLowStock, updateInventory, adjustInventory, deleteInventoryItem } from '../controllers/inventoryController.js';
+import { authenticate, adminOnly } from '../middlewares/auth.js';
+
 const router = express.Router();
-const inventoryController = require('../controllers/inventoryController');
-const { authenticate, adminOnly } = require('../middlewares/auth');
 
-// All inventory routes are admin-only
-router.use(authenticate, adminOnly);
+router.get('/', authenticate, adminOnly, getAllInventory);
+router.get('/low-stock', authenticate, adminOnly, getLowStock);
+router.post('/', authenticate, adminOnly, createInventoryItem);
+router.put('/:id', authenticate, adminOnly, updateInventory);
+router.put('/adjust/:productId', authenticate, adminOnly, adjustInventory);
+router.delete('/:id', authenticate, adminOnly, deleteInventoryItem);
 
-router.get('/', inventoryController.getAllInventory);
-router.post('/', inventoryController.createInventoryItem);
-router.get('/low-stock', inventoryController.getLowStock);
-router.put('/:id', inventoryController.updateInventory);
-router.delete('/:id', inventoryController.deleteInventoryItem);
-router.patch('/adjust/:productId', inventoryController.adjustInventory);
-
-module.exports = router;
+export default router;

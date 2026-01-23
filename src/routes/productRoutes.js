@@ -1,17 +1,14 @@
-const express = require('express');
+import express from 'express';
+import { getAllProducts, getProduct, createProduct, updateProduct, deleteProduct, getCategorySizes } from '../controllers/productController.js';
+import { authenticate, adminOnly } from '../middlewares/auth.js';
+
 const router = express.Router();
-const productController = require('../controllers/productController');
-const { authenticate, adminOnly } = require('../middlewares/auth');
 
-// Public routes
-router.get('/', productController.getAllProducts);
-router.get('/sizes/:category', productController.getCategorySizes);
-router.get('/:id', productController.getProduct);
+router.get('/', getAllProducts);
+router.get('/sizes/:category', getCategorySizes);
+router.get('/:id', getProduct);
+router.post('/', authenticate, adminOnly, createProduct);
+router.put('/:id', authenticate, adminOnly, updateProduct);
+router.delete('/:id', authenticate, adminOnly, deleteProduct);
 
-// Admin routes
-router.post('/', authenticate, adminOnly, productController.createProduct);
-router.put('/:id', authenticate, adminOnly, productController.updateProduct);
-router.delete('/:id', authenticate, adminOnly, productController.deleteProduct);
-
-module.exports = router;
-
+export default router;
