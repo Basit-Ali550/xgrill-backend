@@ -128,7 +128,10 @@ const placeOrder = async (req, res, next) => {
     const productIds = items.map((item) => item.productId);
     const products = await prisma.product.findMany({
       where: { id: { in: productIds }, isActive: true },
-      include: { inventory: true },
+      include: { 
+        inventory: true,
+        recipe: { include: { ingredient: true } }
+      },
     });
 
     // Validate products exist and have stock
@@ -145,12 +148,25 @@ const placeOrder = async (req, res, next) => {
         });
       }
 
-      if (!product.inventory || product.inventory.quantity < item.quantity) {
-        return res.status(400).json({
-          success: false,
-          message: `Insufficient stock for ${product.name}`,
-        });
+      if (product.inventory) {
+        if (product.inventory.quantity < item.quantity) {
+          return res.status(400).json({
+            success: false,
+            message: `Insufficient stock for ${product.name}`,
+          });
+        }
+      } else if (product.recipe && product.recipe.length > 0) {
+        for (const recipeItem of product.recipe) {
+          const requiredQty = recipeItem.quantityRequired * item.quantity;
+          if (recipeItem.ingredient.stock < requiredQty) {
+            return res.status(400).json({
+              success: false,
+              message: `Insufficient ingredient: ${recipeItem.ingredient.name} for ${product.name}`,
+            });
+          }
+        }
       }
+      // If neither, we assume it's untracked or a service, allow it.
 
       orderItems.push({
         productId: product.id,
@@ -161,7 +177,7 @@ const placeOrder = async (req, res, next) => {
       totalAmount += product.price * item.quantity;
     }
 
-    // Create order and update inventory in transaction
+    // Create order and update inventory/ingredients in transaction
     const order = await prisma.$transaction(async (tx) => {
       // Create order
       const newOrder = await tx.order.create({
@@ -188,14 +204,27 @@ const placeOrder = async (req, res, next) => {
         },
       });
 
-      // Decrease inventory
+      // Decrease inventory or ingredients
       for (const item of orderItems) {
-        await tx.inventory.update({
-          where: { productId: item.productId },
-          data: {
-            quantity: { decrement: item.quantity },
-          },
-        });
+        const product = products.find(p => p.id === item.productId);
+        
+        if (product.inventory) {
+          await tx.inventory.update({
+            where: { productId: item.productId },
+            data: {
+              quantity: { decrement: item.quantity },
+            },
+          });
+        } else if (product.recipe && product.recipe.length > 0) {
+          for (const recipeItem of product.recipe) {
+            await tx.ingredient.update({
+              where: { id: recipeItem.ingredientId },
+              data: {
+                stock: { decrement: recipeItem.quantityRequired * item.quantity }
+              }
+            });
+          }
+        }
       }
 
       return newOrder;
@@ -298,7 +327,18 @@ const cancelOrder = async (req, res, next) => {
 
     const order = await prisma.order.findUnique({
       where: { id },
-      include: { items: true },
+      include: { 
+        items: { 
+          include: { 
+            product: {
+              include: {
+                inventory: true,
+                recipe: { include: { ingredient: true } }
+              }
+            } 
+          }
+        } 
+      },
     });
 
     if (!order) {
@@ -337,14 +377,25 @@ const cancelOrder = async (req, res, next) => {
         },
       });
 
-      // Restore inventory
+      // Restore inventory or ingredients
       for (const item of order.items) {
-        await tx.inventory.update({
-          where: { productId: item.productId },
-          data: {
-            quantity: { increment: item.quantity },
-          },
-        });
+        if (item.product.inventory) {
+           await tx.inventory.update({
+            where: { productId: item.productId },
+            data: {
+              quantity: { increment: item.quantity },
+            },
+          });
+        } else if (item.product.recipe && item.product.recipe.length > 0) {
+           for (const recipeItem of item.product.recipe) {
+              await tx.ingredient.update({
+                where: { id: recipeItem.ingredientId },
+                data: {
+                  stock: { increment: recipeItem.quantityRequired * item.quantity }
+                }
+              });
+           }
+        }
       }
 
       return updated;

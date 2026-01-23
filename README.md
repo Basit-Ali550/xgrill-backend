@@ -6,7 +6,7 @@ The **Grill-X Backend** is a robust Node.js server powering the real-time order 
 
 - **Real-Time Order System**: Instant order placement and status updates via Socket.io.
 - **Recipe & Ingredient System**: Manages raw material usage (grams, kg, pcs) for precise inventory control.
-- **Inventory Tracking**: Automatic stock deduction based on recipes or direct product stock.
+- **Inventory Tracking**: Strict separation: Direct-sale items (Drinks) use `Inventory` model; Prepared items (Burgers) use `Ingredient` model via recipes.
 - **Authentication**: Secure JWT-based authentication for Users and Admins.
 - **Database**: PostgreSQL managed via Prisma ORM.
 - **Scalable Architecture**: organized into controllers, services, and routes.
@@ -127,7 +127,8 @@ The core models defined in `prisma/schema.prisma` are:
 - **Product**: Menu items with price, category, sizes (Small/Medium/Large/Extra Large for Pizza), and image.
 - **ProductVariant**: Size variants with individual pricing (e.g., Small Pizza Rs.500, Large Pizza Rs.900).
 - **Recipe**: Defines ingredients and quantities required for a product.
-- **Ingredient**: Tracks raw material stock (stock, unit, cost).
+- **Inventory**: Tracks stock for direct-sale "ready-to-sell" items (e.g., Drinks, Chips).
+- **Ingredient**: Tracks stock for raw materials used in recipes (e.g., Burger Buns). Logic: 1 Burger sold = -1 Bun stock.
 - **Deal**: Promotional bundles with discounted pricing and included products.
 - **Order**: Stores order details, status, and total amount.
 - **OrderItem**: Individual items within an order.
@@ -137,3 +138,12 @@ The core models defined in `prisma/schema.prisma` are:
 - `npm start`: Run in production mode.
 - `npm run dev`: Run in development mode with nodemon.
 - `npm run prisma:studio`: Open Prisma Studio database GUI.
+
+## Inventory Management
+
+- The **Inventory** model tracks stock only for direct‑sale products (e.g., drinks, packaged items).
+- Ingredients are managed separately via the `Ingredient` model and are used only in recipe calculations.
+- When an order is placed:
+  - If the product has an associated `Inventory` record, its `quantity` is decremented.
+  - If the product is a cooked item with a recipe, the required `Ingredient` stocks are decremented instead.
+- This separation ensures that inventory levels reflect only sell‑able items, while ingredient usage is handled through recipes.

@@ -7,8 +7,10 @@ const { authenticate, adminOnly } = require('../middlewares/auth');
 router.use(authenticate, adminOnly);
 
 router.get('/', inventoryController.getAllInventory);
+router.post('/', inventoryController.createInventoryItem);
 router.get('/low-stock', inventoryController.getLowStock);
 router.put('/:id', inventoryController.updateInventory);
+router.delete('/:id', inventoryController.deleteInventoryItem);
 router.patch('/adjust/:productId', inventoryController.adjustInventory);
 
 module.exports = router;

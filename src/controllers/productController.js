@@ -38,6 +38,9 @@ const getAllProducts = async (req, res, next) => {
       where.isActive = active === 'true';
     }
 
+    // By default, exclude inventory-only items from products list
+    where.isInventoryOnly = false;
+
     const products = await prisma.product.findMany({
       where,
       include: {
@@ -115,10 +118,15 @@ const createProduct = async (req, res, next) => {
       price, // Backward compatibility
       image, 
       category, 
+      brand,       // New field
+      unitType,    // New field
       ingredients, 
       recipeData, 
       hasSizes,
-      variants // Array of { size, price, isDefault }
+      variants, // Array of { size, price, isDefault }
+      quantity, // Opening stock
+      lowStockThreshold,
+      expiryDate
     } = req.body;
 
     // Determine if this category supports sizes
@@ -132,9 +140,25 @@ const createProduct = async (req, res, next) => {
       basePrice: finalBasePrice,
       image,
       category,
+      brand,
+      unitType,
       hasSizes: categoryHasSizes && variants && variants.length > 0,
       ingredients: ingredients || [],
     };
+
+    // Helper: Direct sale categories
+    const directCategories = ['Drink', 'Drinks', 'Water', 'Snack', 'Dessert', 'Beverage', 'Packed'];
+    
+    // If it's a direct sale item OR has a specific unit type (implying individual item), create inventory
+    if (directCategories.includes(category) || unitType) {
+      createData.inventory = {
+        create: {
+          quantity: quantity ? parseFloat(quantity) : 0,
+          lowStockThreshold: lowStockThreshold ? parseFloat(lowStockThreshold) : 10,
+          expiryDate: expiryDate ? new Date(expiryDate) : null
+        }
+      };
+    }
 
     // Add variants if provided
     if (variants && Array.isArray(variants) && variants.length > 0) {
@@ -162,7 +186,8 @@ const createProduct = async (req, res, next) => {
       data: createData,
       include: { 
         variants: true,
-        recipe: { include: { ingredient: true } }
+        recipe: { include: { ingredient: true } },
+        inventory: true
       },
     });
 
@@ -193,11 +218,14 @@ const updateProduct = async (req, res, next) => {
       price, 
       image, 
       category, 
+      brand,
+      unitType,
       ingredients, 
       recipeData, 
       isActive,
       hasSizes,
-      variants
+      variants,
+      expiryDate // Can update expiry date
     } = req.body;
 
     const updateData = {
@@ -206,10 +234,30 @@ const updateProduct = async (req, res, next) => {
       basePrice: basePrice ? parseFloat(basePrice) : (price ? parseFloat(price) : undefined),
       image,
       category,
+      brand,
+      unitType,
       ingredients,
       isActive,
       hasSizes,
     };
+
+    // Using simplified check for direct categories same as creation
+    const directCategories = ['Drink', 'Drinks', 'Water', 'Snack', 'Dessert', 'Beverage', 'Packed'];
+
+    if (directCategories.includes(category) || unitType) {
+      updateData.inventory = {
+        upsert: {
+          create: { 
+            quantity: 0, 
+            lowStockThreshold: 10,
+            expiryDate: expiryDate ? new Date(expiryDate) : null
+          },
+          update: {
+            expiryDate: expiryDate ? new Date(expiryDate) : undefined
+          }, 
+        }
+      };
+    }
 
     // If variants is provided, replace old variants
     if (variants && Array.isArray(variants)) {

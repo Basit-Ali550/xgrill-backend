@@ -32,16 +32,33 @@ model Product {
   basePrice   Float       // Default/minimum price (used when no sizes)
   image       String?
   category    String?
-  hasSizes    Boolean     @default(false)  // If true, show size options
-  ingredients String[]    @default([])     // Legacy text ingredients
-  isActive    Boolean     @default(true)
+  brand       String?      // New field
+  unitType    String?      // New field: Bottle, Can, etc.
+  hasSizes        Boolean     @default(false)  // If true, show size options
+  ingredients     String[]    @default([])     // Legacy text ingredients
+  isActive        Boolean     @default(true)
+  isInventoryOnly Boolean     @default(false)  // If true, only show in inventory page
   orderItems  OrderItem[]
   recipe      ProductRecipe[]
   variants    ProductVariant[]  // Size variants with prices
+  inventory   Inventory?
   createdAt   DateTime    @default(now())
   updatedAt   DateTime    @updatedAt
 
   @@map("products")
+}
+
+// Inventory model - Helper for stock tracking of direct-sale products
+model Inventory {
+  id                String   @id @default(uuid())
+  productId         String   @unique
+  product           Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  quantity          Float    @default(0)
+  lowStockThreshold Float    @default(10)
+  expiryDate        DateTime? // New field
+  updatedAt         DateTime @updatedAt
+
+  @@map("inventory")
 }
 
 // New Model: Raw Ingredients (these have stock tracking)
