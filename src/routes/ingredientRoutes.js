@@ -8,6 +8,6 @@ router.get('/', authenticate, adminOnly, getAllIngredients);
 router.post('/', authenticate, adminOnly, createIngredient);
 router.put('/:id', authenticate, adminOnly, updateIngredient);
 router.delete('/:id', authenticate, adminOnly, deleteIngredient);
-router.put('/:id/adjust', authenticate, adminOnly, adjustStock);
+router.patch('/:id/adjust', authenticate, adminOnly, adjustStock);
 
 export default router;

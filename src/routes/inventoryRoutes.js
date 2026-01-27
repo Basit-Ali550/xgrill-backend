@@ -8,7 +8,7 @@ router.get('/', authenticate, adminOnly, getAllInventory);
 router.get('/low-stock', authenticate, adminOnly, getLowStock);
 router.post('/', authenticate, adminOnly, createInventoryItem);
 router.put('/:id', authenticate, adminOnly, updateInventory);
-router.put('/adjust/:productId', authenticate, adminOnly, adjustInventory);
+router.patch('/adjust/:productId', authenticate, adminOnly, adjustInventory);
 router.delete('/:id', authenticate, adminOnly, deleteInventoryItem);
 
 export default router;

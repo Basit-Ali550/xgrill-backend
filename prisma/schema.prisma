@@ -57,6 +57,8 @@ model Inventory {
   lowStockThreshold Float    @default(10)
   expiryDate        DateTime? // New field
   updatedAt         DateTime @updatedAt
+  lastAdjustmentReason String?
+  lastAdjustmentDate   DateTime?
 
   @@map("inventory")
 }
@@ -75,6 +77,8 @@ model Ingredient {
   
   updatedAt         DateTime @updatedAt
   createdAt         DateTime @default(now())
+  lastAdjustmentReason String?
+  lastAdjustmentDate   DateTime?
 
   @@map("ingredients")
 }

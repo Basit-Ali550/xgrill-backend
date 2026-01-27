@@ -88,11 +88,15 @@ export const updateInventory = catchAsync(async (req, res) => {
 // Adjust inventory
 export const adjustInventory = catchAsync(async (req, res) => {
   const { productId } = req.params;
-  const { adjustment } = req.body;
+  const { adjustment, reason } = req.body;
 
   const inventory = await prisma.inventory.update({
     where: { productId },
-    data: { quantity: { increment: parseInt(adjustment) } },
+    data: { 
+      quantity: { increment: parseInt(adjustment) },
+      lastAdjustmentReason: reason || 'Manual adjustment',
+      lastAdjustmentDate: new Date()
+    },
     include: { product: true },
   });
 

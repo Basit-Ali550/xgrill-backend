@@ -74,7 +74,11 @@ export const adjustStock = catchAsync(async (req, res) => {
 
   const ingredient = await prisma.ingredient.update({
     where: { id },
-    data: { stock: newStock },
+    data: { 
+      stock: newStock,
+      lastAdjustmentReason: reason || 'Manual adjustment',
+      lastAdjustmentDate: new Date()
+    },
   });
 
   const message = `Stock adjusted by ${adjustment > 0 ? '+' : ''}${adjustment} ${current.unit} (${reason || 'No reason provided'})`;
