@@ -38,6 +38,7 @@ model Product {
   ingredients     String[]    @default([])     // Legacy text ingredients
   isActive        Boolean     @default(true)
   isInventoryOnly Boolean     @default(false)  // If true, only show in inventory page
+  isServiceSupply Boolean     @default(false)  // If true, free item (tissues, napkins) - not for sale
   orderItems  OrderItem[]
   recipe      ProductRecipe[]
   variants    ProductVariant[]  // Size variants with prices
