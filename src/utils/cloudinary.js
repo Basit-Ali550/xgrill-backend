@@ -1,7 +1,5 @@
 import cloudinaryPkg from 'cloudinary';
 const cloudinary = cloudinaryPkg.v2;
-
-// Configure Cloudinary
 cloudinary.config({
   cloud_name: process.env.CLOUDINARY_CLOUD_NAME || 'dnpaorqjc',
   api_key: process.env.CLOUDINARY_API_KEY || '231535588135732',

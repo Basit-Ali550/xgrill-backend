@@ -2,7 +2,6 @@ import { uploadImage, deleteImage } from '../utils/cloudinary.js';
 import catchAsync from '../utils/catchAsync.js';
 import { sendSuccess, sendError } from '../utils/responseHelper.js';
 
-// Upload single image
 export const uploadSingleImage = catchAsync(async (req, res) => {
   if (!req.file) return sendError(res, 'No image file provided.');
 
@@ -18,8 +17,6 @@ export const uploadSingleImage = catchAsync(async (req, res) => {
     bytes: result.bytes,
   }, 'Image uploaded successfully.');
 });
-
-// Upload multiple images
 export const uploadMultiImages = catchAsync(async (req, res) => {
   if (!req.files || req.files.length === 0) return sendError(res, 'No image files provided.');
 
@@ -38,8 +35,6 @@ export const uploadMultiImages = catchAsync(async (req, res) => {
 
   return sendSuccess(res, uploadedImages, `${uploadedImages.length} image(s) uploaded successfully.`);
 });
-
-// Upload base64 image
 export const uploadBase64Image = catchAsync(async (req, res) => {
   const { image, folder = 'grill-x/products' } = req.body;
 
@@ -57,8 +52,6 @@ export const uploadBase64Image = catchAsync(async (req, res) => {
     bytes: result.bytes,
   }, 'Image uploaded successfully.');
 });
-
-// Delete image
 export const removeImage = catchAsync(async (req, res) => {
   const { publicId } = req.body;
 

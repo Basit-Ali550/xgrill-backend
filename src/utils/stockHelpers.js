@@ -1,24 +1,11 @@
 
-/**
- * Generate a unique order number
- * @param {string} prefix - Prefix for order number (default: 'ORD')
- * @returns {string} - Generated order number
- */
+
 export const generateOrderNumber = (prefix = 'ORD') => {
   const timestamp = Date.now().toString(36).toUpperCase();
   const random = Math.random().toString(36).substring(2, 6).toUpperCase();
   return `${prefix}-${timestamp}-${random}`;
 };
-
-/**
- * Convert recipe quantity to ingredient's storage unit
- * @param {number} quantity - Quantity in recipe unit
- * @param {string} recipeUnit - Unit used in recipe (e.g., 'g', 'ml')
- * @param {string} storageUnit - Unit used for storage (e.g., 'kg', 'l')
- * @returns {number} - Converted quantity in storage unit
- */
 export const convertToStorageUnit = (quantity, recipeUnit, storageUnit) => {
-  // If no recipe unit specified, assume same as storage unit
   if (!recipeUnit || recipeUnit === storageUnit) {
     return quantity;
   }
@@ -43,11 +30,6 @@ export const convertToStorageUnit = (quantity, recipeUnit, storageUnit) => {
   return quantity;
 };
 
-/**
- * Check and emit low stock alert for inventory
- * @param {Object} inventory - Inventory object with quantity, lowStockThreshold, product
- * @param {Object} io - Socket.io instance
- */
 export const checkLowStockAlert = (inventory, io) => {
   if (!inventory || !io) return;
 
@@ -61,11 +43,6 @@ export const checkLowStockAlert = (inventory, io) => {
   }
 };
 
-/**
- * Check and emit low stock alert for ingredients
- * @param {Object} ingredient - Ingredient object with stock, lowStockThreshold
- * @param {Object} io - Socket.io instance
- */
 export const checkIngredientLowStock = (ingredient, io) => {
   if (!ingredient || !io) return;
 

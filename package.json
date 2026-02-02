@@ -27,5 +27,8 @@
   "devDependencies": {
     "nodemon": "^3.0.3",
     "prisma": "^5.8.0"
+  },
+  "prisma": {
+    "seed": "node prisma/seed.js"
   }
 }
