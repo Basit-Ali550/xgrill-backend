@@ -28,4 +28,6 @@ export const SIZE_CONFIG = {
 export const USER_ROLES = {
   USER: 'USER',
   ADMIN: 'ADMIN',
+  CHEF: 'CHEF',
+  RECEPTIONIST: 'RECEPTIONIST',
 };

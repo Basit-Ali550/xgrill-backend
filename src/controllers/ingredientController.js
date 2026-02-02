@@ -57,7 +57,7 @@ export const deleteIngredient = catchAsync(async (req, res) => {
 // Adjust stock
 export const adjustStock = catchAsync(async (req, res) => {
   const { id } = req.params;
-  const { adjustment, reason } = req.body;
+  const { adjustment, reason, newPrice } = req.body;
 
   if (adjustment === undefined || adjustment === 0) {
     return sendError(res, 'Adjustment value is required and cannot be zero');
@@ -72,13 +72,19 @@ export const adjustStock = catchAsync(async (req, res) => {
     return sendError(res, `Cannot adjust. Current stock is ${current.stock} ${current.unit}. Adjustment would result in negative stock.`);
   }
 
+  const updateData = {
+    stock: newStock,
+    lastAdjustmentReason: reason || 'Manual adjustment',
+    lastAdjustmentDate: new Date()
+  };
+
+  if (newPrice !== undefined && newPrice !== null && newPrice !== '') {
+    updateData.costPerUnit = parseFloat(newPrice);
+  }
+
   const ingredient = await prisma.ingredient.update({
     where: { id },
-    data: { 
-      stock: newStock,
-      lastAdjustmentReason: reason || 'Manual adjustment',
-      lastAdjustmentDate: new Date()
-    },
+    data: updateData,
   });
 
   const message = `Stock adjusted by ${adjustment > 0 ? '+' : ''}${adjustment} ${current.unit} (${reason || 'No reason provided'})`;

@@ -30,6 +30,7 @@ model Product {
   name        String
   description String?
   basePrice   Float       // Default/minimum price (used when no sizes)
+  purchasePrice Float?    @default(0) 
   image       String?
   category    String?
   brand       String?      // New field

@@ -32,9 +32,22 @@ export const authenticate = async (req, res, next) => {
 };
 
 // Admin only middleware
-export const adminOnly = (req, res, next) => {
-  if (req.user.role !== 'ADMIN') {
-    return next(new ForbiddenError('Access denied. Admin privileges required.'));
-  }
-  next();
+// Role based authorization middleware
+export const authorize = (...allowedRoles) => {
+  return (req, res, next) => {
+    // Admin always has access
+    if (req.user.role === 'ADMIN') {
+      return next();
+    }
+
+    // Check if user role is in the allowed roles list
+    if (allowedRoles.includes(req.user.role)) {
+      return next();
+    }
+
+    return next(new ForbiddenError('Access denied. Insufficient privileges.'));
+  };
 };
+
+// Keep adminOnly for backward compatibility if needed, using the new authorize function
+export const adminOnly = authorize('ADMIN');

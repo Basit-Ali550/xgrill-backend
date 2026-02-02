@@ -11,7 +11,7 @@ export const getAllInventory = catchAsync(async (req, res) => {
       product: {
         select: {
           id: true, name: true, category: true, brand: true, unitType: true,
-          basePrice: true, image: true, isActive: true, isServiceSupply: true, createdAt: true,
+          basePrice: true, purchasePrice: true, image: true, isActive: true, isServiceSupply: true, createdAt: true,
         },
       },
     },
@@ -23,11 +23,12 @@ export const getAllInventory = catchAsync(async (req, res) => {
 
 // Create inventory item
 export const createInventoryItem = catchAsync(async (req, res) => {
-  const { name, category, brand, unitType, size, basePrice, quantity, lowStockThreshold, expiryDate, isActive = true, isServiceSupply = false } = req.body;
+  const { name, category, brand, unitType, size, basePrice, purchasePrice, quantity, lowStockThreshold, expiryDate, isActive = true, isServiceSupply = false } = req.body;
   const product = await prisma.product.create({
     data: {
       name, category, brand, unitType,
       basePrice: isServiceSupply ? 0 : (parseFloat(basePrice) || 0),
+      purchasePrice: purchasePrice ? parseFloat(purchasePrice) : 0,
       isActive,
       isInventoryOnly: true,
       isServiceSupply: Boolean(isServiceSupply),
@@ -88,25 +89,36 @@ export const updateInventory = catchAsync(async (req, res) => {
 // Adjust inventory
 export const adjustInventory = catchAsync(async (req, res) => {
   const { productId } = req.params;
-  const { adjustment, reason } = req.body;
+  const { adjustment, reason, newPrice } = req.body;
 
-  const inventory = await prisma.inventory.update({
-    where: { productId },
-    data: { 
-      quantity: { increment: parseInt(adjustment) },
-      lastAdjustmentReason: reason || 'Manual adjustment',
-      lastAdjustmentDate: new Date()
-    },
-    include: { product: true },
+  const result = await prisma.$transaction(async (prisma) => {
+    // 1. Update Inventory Adjustment
+    const updatedInventory = await prisma.inventory.update({
+      where: { productId },
+      data: { 
+        quantity: { increment: parseInt(adjustment) },
+        lastAdjustmentReason: reason || 'Manual adjustment',
+        lastAdjustmentDate: new Date()
+      },
+      include: { product: true },
+    });
+    if (newPrice !== undefined && newPrice !== null) {
+      const updatedProduct = await prisma.product.update({
+        where: { id: productId },
+        data: { purchasePrice: parseFloat(newPrice) },
+      });
+      updatedInventory.product = updatedProduct;
+    }
+    return updatedInventory;
   });
 
   const io = req.app.get('io');
   if (io) {
-    io.emit('inventory_update', inventory);
-    checkLowStockAlert(inventory, io);
+    io.emit('inventory_update', result);
+    checkLowStockAlert(result, io);
   }
 
-  return sendSuccess(res, inventory, `Inventory adjusted by ${adjustment}.`);
+  return sendSuccess(res, result, `Inventory adjusted by ${adjustment}.`);
 });
 
 // Delete inventory item
