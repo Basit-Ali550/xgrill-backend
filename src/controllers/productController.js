@@ -3,7 +3,7 @@ import catchAsync from '../utils/catchAsync.js';
 import { sendSuccess, sendCreated, sendNotFound } from '../utils/responseHelper.js';
 import { emit } from '../utils/socketEmitter.js';
 import { SIZE_CONFIG, DIRECT_SALE_CATEGORIES } from '../utils/constants.js';
-import { calculateProductCost, checkProductIngredientsAvailable, syncAllProductsActiveStatus } from '../utils/stockHelpers.js';
+import { calculateProductCost, checkProductIngredientsAvailable, syncAllProductsActiveStatus, syncDealsStatusWithProducts } from '../utils/stockHelpers.js';
 
 // Get all products
 export const getAllProducts = catchAsync(async (req, res) => {

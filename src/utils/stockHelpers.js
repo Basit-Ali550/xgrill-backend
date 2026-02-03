@@ -122,5 +122,44 @@ export const syncAllProductsActiveStatus = async (prisma) => {
     console.log(`Auto-activation sync: Deactivated ${deactivated.length}, Activated ${activated.length}`);
   }
 
+  // After syncing products, also sync deals
+  await syncDealsStatusWithProducts(prisma);
+
   return { updated: deactivated.length + activated.length, deactivated, activated };
+};
+
+/**
+ * Sync deals' isActive status based on the availability of their products
+ * @param {object} prisma - Prisma client instance
+ */
+export const syncDealsStatusWithProducts = async (prisma) => {
+  const deals = await prisma.deal.findMany();
+  // Get all active product IDs for quick lookup
+  const activeProducts = await prisma.product.findMany({
+    where: { isActive: true },
+    select: { id: true }
+  });
+  
+  const activeProductIds = new Set(activeProducts.map(p => p.id));
+  
+  for (const deal of deals) {
+    if (!deal.products || deal.products.length === 0) continue;
+    
+    // Check if ALL products in the deal are active
+    const allProductsActive = deal.products.every(id => activeProductIds.has(id));
+    
+    if (deal.isActive && !allProductsActive) {
+      // Deactivate deal if any product is inactive
+      await prisma.deal.update({
+        where: { id: deal.id },
+        data: { isActive: false }
+      });
+    } else if (!deal.isActive && allProductsActive) {
+      // Reactivate deal if all products are active
+      await prisma.deal.update({
+        where: { id: deal.id },
+        data: { isActive: true }
+      });
+    }
+  }
 };
