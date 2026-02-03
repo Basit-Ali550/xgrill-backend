@@ -134,8 +134,10 @@ model OrderItem {
   id        String  @id @default(uuid())
   orderId   String
   order     Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  productId String
-  product   Product @relation(fields: [productId], references: [id])
+  productId String?
+  product   Product? @relation(fields: [productId], references: [id])
+  dealId    String?
+  deal      Deal?    @relation(fields: [dealId], references: [id])
   quantity  Int
   price     Float
 
@@ -151,6 +153,7 @@ model Deal {
   originalPrice Float     // Total if items bought separately
   dealPrice     Float     // Discounted deal price
   products      String[]  // Array of product IDs included
+  orderItems    OrderItem[]
   isActive      Boolean   @default(true)
   validFrom     DateTime?
   validUntil    DateTime?
@@ -174,4 +177,18 @@ enum OrderStatus {
   OUT_FOR_DELIVERY
   DELIVERED
   CANCELLED
+}
+
+// History of stock changes (for Loss/Investment tracking)
+model InventoryLog {
+  id          String   @id @default(uuid())
+  type        String   // "PRODUCT" or "INGREDIENT"
+  itemId      String   // ID of Product or Ingredient
+  change      Float    // Amount changed (negative for reduction)
+  reason      String   // "WASTE", "EXPIRED", "SOLD", "RESTOCK", "ADJUSTMENT"
+  costPerUnit Float    // Cost at the time of log
+  totalValue  Float    // change * costPerUnit (negative for loss)
+  createdAt   DateTime @default(now())
+  
+  @@map("inventory_logs")
 }

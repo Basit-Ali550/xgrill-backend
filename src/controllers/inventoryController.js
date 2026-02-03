@@ -109,6 +109,19 @@ export const adjustInventory = catchAsync(async (req, res) => {
       });
       updatedInventory.product = updatedProduct;
     }
+
+    // Create Log
+    await prisma.inventoryLog.create({
+      data: {
+        type: 'PRODUCT',
+        itemId: productId,
+        change: parseFloat(adjustment),
+        reason: reason || 'Manual adjustment',
+        costPerUnit: updatedInventory.product.purchasePrice || 0,
+        totalValue: parseFloat(adjustment) * (updatedInventory.product.purchasePrice || 0),
+      }
+    });
+
     return updatedInventory;
   });
 

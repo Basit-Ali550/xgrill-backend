@@ -82,9 +82,25 @@ export const adjustStock = catchAsync(async (req, res) => {
     updateData.costPerUnit = parseFloat(newPrice);
   }
 
-  const ingredient = await prisma.ingredient.update({
-    where: { id },
-    data: updateData,
+  /* Refactored to use transaction for logging */
+  const ingredient = await prisma.$transaction(async (prisma) => {
+    const updatedIngredient = await prisma.ingredient.update({
+      where: { id },
+      data: updateData,
+    });
+
+    await prisma.inventoryLog.create({
+      data: {
+        type: 'INGREDIENT',
+        itemId: id,
+        change: parseFloat(adjustment),
+        reason: reason || 'Manual adjustment',
+        costPerUnit: updatedIngredient.costPerUnit,
+        totalValue: parseFloat(adjustment) * updatedIngredient.costPerUnit,
+      }
+    });
+
+    return updatedIngredient;
   });
 
   const message = `Stock adjusted by ${adjustment > 0 ? '+' : ''}${adjustment} ${current.unit} (${reason || 'No reason provided'})`;

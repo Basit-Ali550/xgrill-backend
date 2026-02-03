@@ -8,7 +8,7 @@ router.get('/', authenticate, adminOnly, getAllOrders);
 router.get('/my', authenticate, getMyOrders);
 router.get('/:id', authenticate, getOrder);
 router.post('/', authenticate, placeOrder);
-router.put('/:id/status', authenticate, adminOnly, updateOrderStatus);
-router.put('/:id/cancel', authenticate, cancelOrder);
+router.patch('/:id/status', authenticate, adminOnly, updateOrderStatus);
+router.patch('/:id/cancel', authenticate, cancelOrder);
 
 export default router;
