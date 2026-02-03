@@ -67,3 +67,60 @@ export const calculateProductCost = (product) => {
     return total + (item.quantityRequired * item.ingredient.costPerUnit);
   }, 0);
 };
+
+/**
+ * Check if a product has all required ingredients available (stock > 0)
+ * @param {object} product - Product with recipe included
+ * @returns {boolean} true if all ingredients are available or no recipe exists
+ */
+export const checkProductIngredientsAvailable = (product) => {
+  // If no recipe, product is always available
+  if (!product.recipe || product.recipe.length === 0) return true;
+  
+  // Check if ALL ingredients have stock > 0
+  return product.recipe.every(r => r.ingredient && r.ingredient.stock > 0);
+};
+
+/**
+ * Sync all products' isActive status based on ingredient availability
+ * @param {object} prisma - Prisma client instance
+ * @returns {Promise<{updated: number, deactivated: string[], activated: string[]}>}
+ */
+export const syncAllProductsActiveStatus = async (prisma) => {
+  // Get all products with recipes
+  const products = await prisma.product.findMany({
+    where: { isInventoryOnly: false },
+    include: { recipe: { include: { ingredient: true } } }
+  });
+
+  const deactivated = [];
+  const activated = [];
+
+  for (const product of products) {
+    const hasIngredients = checkProductIngredientsAvailable(product);
+    
+    // Only update if status needs to change
+    if (product.isActive && !hasIngredients) {
+      // Product should be deactivated
+      await prisma.product.update({
+        where: { id: product.id },
+        data: { isActive: false }
+      });
+      deactivated.push(product.name);
+    } else if (!product.isActive && hasIngredients && product.recipe?.length > 0) {
+      // Product was deactivated due to ingredients, now can be reactivated
+      // Only auto-reactivate if it has a recipe (was auto-deactivated)
+      await prisma.product.update({
+        where: { id: product.id },
+        data: { isActive: true }
+      });
+      activated.push(product.name);
+    }
+  }
+
+  if (deactivated.length > 0 || activated.length > 0) {
+    console.log(`Auto-activation sync: Deactivated ${deactivated.length}, Activated ${activated.length}`);
+  }
+
+  return { updated: deactivated.length + activated.length, deactivated, activated };
+};

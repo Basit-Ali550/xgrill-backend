@@ -3,11 +3,14 @@ import catchAsync from '../utils/catchAsync.js';
 import { sendSuccess, sendCreated, sendNotFound } from '../utils/responseHelper.js';
 import { emit } from '../utils/socketEmitter.js';
 import { SIZE_CONFIG, DIRECT_SALE_CATEGORIES } from '../utils/constants.js';
-import { calculateProductCost } from '../utils/stockHelpers.js';
+import { calculateProductCost, checkProductIngredientsAvailable, syncAllProductsActiveStatus } from '../utils/stockHelpers.js';
 
 // Get all products
 export const getAllProducts = catchAsync(async (req, res) => {
   const { category, search, active } = req.query;
+
+  // First, sync all products' active status based on ingredients
+  await syncAllProductsActiveStatus(prisma);
 
   const where = {};
 
@@ -25,8 +28,6 @@ export const getAllProducts = catchAsync(async (req, res) => {
   if (active !== undefined) {
     where.isActive = active === 'true';
   }
-
-
 
   if (req.query.includeInventory !== 'true') {
     where.isInventoryOnly = false;
@@ -119,10 +120,20 @@ export const createProduct = catchAsync(async (req, res) => {
     };
   }
 
-  const product = await prisma.product.create({
+  let product = await prisma.product.create({
     data: createData,
     include: { variants: true, recipe: { include: { ingredient: true } }, inventory: true },
   });
+
+  // Check if product should be active based on ingredient availability
+  const shouldBeActive = checkProductIngredientsAvailable(product);
+  if (!shouldBeActive) {
+    product = await prisma.product.update({
+      where: { id: product.id },
+      data: { isActive: false },
+      include: { variants: true, recipe: { include: { ingredient: true } }, inventory: true },
+    });
+  }
 
   emit(req, 'product_added', { ...product, price: product.basePrice });
 
@@ -183,11 +194,23 @@ export const updateProduct = catchAsync(async (req, res) => {
     }
   }
 
-  const product = await prisma.product.update({
+  let product = await prisma.product.update({
     where: { id },
     data: updateData,
     include: { variants: true, recipe: { include: { ingredient: true } } },
   });
+
+  // If recipe was changed, re-check if product should be active
+  if (recipeData && Array.isArray(recipeData)) {
+    const shouldBeActive = checkProductIngredientsAvailable(product);
+    if (product.isActive !== shouldBeActive) {
+      product = await prisma.product.update({
+        where: { id },
+        data: { isActive: shouldBeActive },
+        include: { variants: true, recipe: { include: { ingredient: true } } },
+      });
+    }
+  }
 
   emit(req, 'product_updated', { ...product, price: product.basePrice });
 
