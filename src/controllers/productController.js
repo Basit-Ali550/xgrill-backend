@@ -26,7 +26,11 @@ export const getAllProducts = catchAsync(async (req, res) => {
     where.isActive = active === 'true';
   }
 
-  where.isInventoryOnly = false;
+
+
+  if (req.query.includeInventory !== 'true') {
+    where.isInventoryOnly = false;
+  }
 
   const products = await prisma.product.findMany({
     where,

@@ -32,13 +32,6 @@ export const getDashboardStats = catchAsync(async (req, res) => {
   }, 0);
 
   const totalInvestment = productInvestment + ingredientInvestment;
-
-  // 3. Total Loss (Waste/Expired from logs)
-  // We sum up the negative values for WASTE and EXPIRED reasons
-  // Note: 'reason' is stored as free text usually, but we check for keywords or just rely on negative values with specific reasons.
-  // In our controllers we use "Manual adjustment" if reason not provided, but frontend usually provides "Waste" or "Expired".
-  // Let's filter by negative values generally if reason suggests loss.
-  
   const lossResult = await prisma.inventoryLog.aggregate({
     _sum: { totalValue: true },
     where: {
@@ -50,9 +43,41 @@ export const getDashboardStats = catchAsync(async (req, res) => {
   // totalValue is negative for loss, so take absolute
   const totalLoss = Math.abs(lossResult._sum.totalValue || 0);
 
+
+  // 4. Total Customers
+  const totalCustomers = await prisma.user.count({
+    where: { role: 'USER' }
+  });
+
+  // 5. Active Deals
+  const activeDeals = await prisma.deal.count({
+    where: { isActive: true }
+  });
+
+  // 6. Total Discount Given (Only on Delivered Orders)
+  // We need to fetch order items that are deals and calculate difference
+  const discountItems = await prisma.orderItem.findMany({
+    where: {
+      dealId: { not: null },
+      order: { status: 'DELIVERED' }
+    },
+    include: {
+      deal: true
+    }
+  });
+
+  const totalDiscountGiven = discountItems.reduce((sum, item) => {
+    if (!item.deal) return sum;
+    const discountPerItem = (item.deal.originalPrice || 0) - (item.deal.dealPrice || 0);
+    return sum + (discountPerItem * item.quantity);
+  }, 0);
+
   return sendSuccess(res, {
     dailyRevenue,
     totalInvestment,
-    totalLoss
+    totalLoss,
+    totalCustomers,
+    activeDeals,
+    totalDiscountGiven
   });
 });
