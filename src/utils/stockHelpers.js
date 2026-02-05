@@ -64,15 +64,11 @@ export const isDirectSaleCategory = (category, directCategories) => {
 export const calculateProductCost = (product) => {
   if (!product.recipe || product.recipe.length === 0) return 0;
   return product.recipe.reduce((total, item) => {
-    return total + (item.quantityRequired * item.ingredient.costPerUnit);
+    const quantity = convertToStorageUnit(item.quantityRequired, item.unit, item.ingredient.unit);
+    return total + (quantity * item.ingredient.costPerUnit);
   }, 0);
 };
 
-/**
- * Check if a product has all required ingredients available (stock > 0)
- * @param {object} product - Product with recipe included
- * @returns {boolean} true if all ingredients are available or no recipe exists
- */
 export const checkProductIngredientsAvailable = (product) => {
   // If no recipe, product is always available
   if (!product.recipe || product.recipe.length === 0) return true;
@@ -81,11 +77,6 @@ export const checkProductIngredientsAvailable = (product) => {
   return product.recipe.every(r => r.ingredient && r.ingredient.stock > 0);
 };
 
-/**
- * Sync all products' isActive status based on ingredient availability
- * @param {object} prisma - Prisma client instance
- * @returns {Promise<{updated: number, deactivated: string[], activated: string[]}>}
- */
 export const syncAllProductsActiveStatus = async (prisma) => {
   // Get all products with recipes
   const products = await prisma.product.findMany({
@@ -128,10 +119,6 @@ export const syncAllProductsActiveStatus = async (prisma) => {
   return { updated: deactivated.length + activated.length, deactivated, activated };
 };
 
-/**
- * Sync deals' isActive status based on the availability of their products
- * @param {object} prisma - Prisma client instance
- */
 export const syncDealsStatusWithProducts = async (prisma) => {
   const deals = await prisma.deal.findMany();
   // Get all active product IDs for quick lookup

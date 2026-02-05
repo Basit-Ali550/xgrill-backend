@@ -1,6 +1,7 @@
-const { PrismaClient } = require('@prisma/client');
+import { PrismaClient } from '@prisma/client';
+import bcrypt from 'bcryptjs';
+
 const prisma = new PrismaClient();
-const bcrypt = require('bcryptjs');
 
 async function main() {
   const email = 'admin@grillx.com';
