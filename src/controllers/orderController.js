@@ -20,11 +20,39 @@ export const getAllOrders = catchAsync(async (req, res) => {
       items: { 
         include: { 
           product: { select: { id: true, name: true, image: true } },
-          deal: { select: { id: true, name: true, image: true } }
+          deal: { select: { id: true, name: true, image: true, products: true, dealPrice: true, originalPrice: true } }
         } 
       },
     },
     orderBy: { createdAt: 'desc' },
+  });
+
+  // For orders with deals, expand the product names
+  const dealProductIds = new Set();
+  orders.forEach(order => {
+    order.items.forEach(item => {
+      if (item.deal && item.deal.products) {
+        item.deal.products.forEach(pid => dealProductIds.add(pid));
+      }
+    });
+  });
+
+  // Fetch all product names for deals
+  const dealProducts = await prisma.product.findMany({
+    where: { id: { in: Array.from(dealProductIds) } },
+    select: { id: true, name: true }
+  });
+
+  const productMap = {};
+  dealProducts.forEach(p => { productMap[p.id] = p.name; });
+
+  // Attach product names to deals
+  orders.forEach(order => {
+    order.items.forEach(item => {
+      if (item.deal && item.deal.products) {
+        item.deal.productNames = item.deal.products.map(pid => productMap[pid] || 'Unknown');
+      }
+    });
   });
 
   return sendSuccess(res, orders);
