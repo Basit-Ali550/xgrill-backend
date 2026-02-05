@@ -82,8 +82,8 @@ export const initializeSocket = (io) => {
             return;
           }
 
-          totalAmount += product.price * item.quantity;
-          orderItems.push({ productId: product.id, productName: product.name, quantity: item.quantity, price: product.price });
+          totalAmount += product.basePrice * item.quantity;
+          orderItems.push({ productId: product.id, productName: product.name, quantity: item.quantity, price: product.basePrice });
         }
 
         const order = await prisma.order.create({
@@ -275,7 +275,7 @@ export const initializeSocket = (io) => {
     socket.on('get_inventory_status', async (callback) => {
       try {
         const inventory = await prisma.inventory.findMany({
-          include: { product: { select: { id: true, name: true, category: true, price: true, image: true, isActive: true } } },
+          include: { product: { select: { id: true, name: true, category: true, basePrice: true, image: true, isActive: true } } },
         });
 
         callback({ success: true, inventory });

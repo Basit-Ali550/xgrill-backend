@@ -17,7 +17,21 @@ export const getAllDeals = catchAsync(async (req, res) => {
     orderBy: { createdAt: 'desc' },
   });
 
-  return sendSuccess(res, deals);
+  // Fetch product details for each deal
+  const dealsWithProducts = await Promise.all(
+    deals.map(async (deal) => {
+      if (deal.products && deal.products.length > 0) {
+        const productDetails = await prisma.product.findMany({
+          where: { id: { in: deal.products } },
+          select: { id: true, name: true, image: true, basePrice: true, category: true },
+        });
+        return { ...deal, productDetails };
+      }
+      return { ...deal, productDetails: [] };
+    })
+  );
+
+  return sendSuccess(res, dealsWithProducts);
 });
 
 // Get single deal

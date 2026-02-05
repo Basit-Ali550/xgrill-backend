@@ -17,7 +17,12 @@ export const getAllOrders = catchAsync(async (req, res) => {
     where,
     include: {
       user: { select: { id: true, name: true, email: true, phone: true } },
-      items: { include: { product: { select: { id: true, name: true, image: true } } } },
+      items: { 
+        include: { 
+          product: { select: { id: true, name: true, image: true } },
+          deal: { select: { id: true, name: true, image: true } }
+        } 
+      },
     },
     orderBy: { createdAt: 'desc' },
   });
@@ -30,7 +35,12 @@ export const getMyOrders = catchAsync(async (req, res) => {
   const orders = await prisma.order.findMany({
     where: { userId: req.user.id },
     include: {
-      items: { include: { product: { select: { id: true, name: true, image: true, price: true } } } },
+      items: { 
+        include: { 
+          product: { select: { id: true, name: true, image: true, basePrice: true } },
+          deal: { select: { id: true, name: true, image: true, dealPrice: true } }
+        } 
+      },
     },
     orderBy: { createdAt: 'desc' },
   });

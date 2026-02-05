@@ -4,7 +4,8 @@ import { authenticate, adminOnly } from '../middlewares/auth.js';
 
 const router = express.Router();
 
-router.get('/', authenticate, adminOnly, getAllInventory);
+// Public route for mobile app to view sale items
+router.get('/', getAllInventory);
 router.get('/low-stock', authenticate, adminOnly, getLowStock);
 router.post('/', authenticate, adminOnly, createInventoryItem);
 router.put('/:id', authenticate, adminOnly, updateInventory);
