@@ -24,26 +24,44 @@ export const getAllInventory = catchAsync(async (req, res) => {
 // Create inventory item
 export const createInventoryItem = catchAsync(async (req, res) => {
   const { name, category, brand, unitType, size, basePrice, purchasePrice, quantity, lowStockThreshold, expiryDate, isActive = true, isServiceSupply = false } = req.body;
-  const product = await prisma.product.create({
-    data: {
-      name, category, brand, unitType,
-      basePrice: isServiceSupply ? 0 : (parseFloat(basePrice) || 0),
-      purchasePrice: purchasePrice ? parseFloat(purchasePrice) : 0,
-      isActive,
-      isInventoryOnly: true,
-      isServiceSupply: Boolean(isServiceSupply),
-      inventory: {
-        create: {
-          quantity: quantity ? parseFloat(quantity) : 0,
-          lowStockThreshold: lowStockThreshold ? parseFloat(lowStockThreshold) : 10,
-          expiryDate: expiryDate ? new Date(expiryDate) : null,
+  const product = await prisma.$transaction(async (prisma) => {
+    const newProduct = await prisma.product.create({
+      data: {
+        name, category, brand, unitType,
+        basePrice: isServiceSupply ? 0 : (parseFloat(basePrice) || 0),
+        purchasePrice: purchasePrice ? parseFloat(purchasePrice) : 0,
+        isActive,
+        isInventoryOnly: true,
+        isServiceSupply: Boolean(isServiceSupply),
+        inventory: {
+          create: {
+            quantity: quantity ? parseFloat(quantity) : 0,
+            lowStockThreshold: lowStockThreshold ? parseFloat(lowStockThreshold) : 10,
+            expiryDate: expiryDate ? new Date(expiryDate) : null,
+          },
         },
+        ...(size && {
+          variants: { create: { size, price: parseFloat(basePrice) || 0, isDefault: true } },
+        }),
       },
-      ...(size && {
-        variants: { create: { size, price: parseFloat(basePrice) || 0, isDefault: true } },
-      }),
-    },
-    include: { inventory: true, variants: true },
+      include: { inventory: true, variants: true },
+    });
+
+    // Log Initial Investment
+    if (quantity && parseFloat(quantity) > 0) {
+      await prisma.inventoryLog.create({
+        data: {
+          type: 'PRODUCT',
+          itemId: newProduct.id,
+          change: parseFloat(quantity),
+          reason: 'Initial Stock',
+          costPerUnit: newProduct.purchasePrice || 0,
+          totalValue: parseFloat(quantity) * (newProduct.purchasePrice || 0),
+        }
+      });
+    }
+
+    return newProduct;
   });
 
   emit(req, 'inventory_added', product);
@@ -150,4 +168,60 @@ export const deleteInventoryItem = catchAsync(async (req, res) => {
   emit(req, 'inventory_deleted', { id, productId: inventory.productId });
 
   return sendSuccess(res, null, 'Inventory item deleted successfully.');
+});
+
+// Get Inventory Logs
+export const getInventoryLogs = catchAsync(async (req, res) => {
+  const { type, reason, startDate, endDate } = req.query;
+
+  const where = {};
+
+  if (type) where.type = type;
+  if (reason) where.reason = { contains: reason, mode: 'insensitive' };
+  if (req.query.isLoss === 'true') where.totalValue = { lt: 0 };
+  
+  if (startDate || endDate) {
+    where.createdAt = {};
+    if (startDate) where.createdAt.gte = new Date(startDate);
+    if (endDate) {
+      const end = new Date(endDate);
+      end.setHours(23, 59, 59, 999);
+      where.createdAt.lte = end;
+    }
+  }
+
+  const logs = await prisma.inventoryLog.findMany({
+    where,
+    orderBy: { createdAt: 'desc' },
+     // Include product/ingredient details if possible? 
+     // Log contains itemId but relation is not defined in Schema for 'itemId'. 
+     // We might need to fetch item names separately or just show ID/Type for now if Schema not linked.
+     // Schema check: InventoryLog has NO relations.
+     // So we will just return logs. Frontend can try to match or we deal with names later.
+     // Actually, for better UX, we might want to fetch item names.
+  });
+
+  // Enrich logs with item names?
+  // Doing it efficiently:
+  const productIds = logs.filter(l => l.type === 'PRODUCT').map(l => l.itemId);
+  const ingredientIds = logs.filter(l => l.type === 'INGREDIENT').map(l => l.itemId);
+
+  const products = await prisma.product.findMany({ 
+    where: { id: { in: productIds } }, 
+    select: { id: true, name: true } 
+  });
+  const ingredients = await prisma.ingredient.findMany({ 
+    where: { id: { in: ingredientIds } }, 
+    select: { id: true, name: true } 
+  });
+
+  const productMap = products.reduce((acc, p) => ({ ...acc, [p.id]: p.name }), {});
+  const ingredientMap = ingredients.reduce((acc, i) => ({ ...acc, [i.id]: i.name }), {});
+
+  const enrichedLogs = logs.map(log => ({
+    ...log,
+    itemName: log.type === 'PRODUCT' ? (productMap[log.itemId] || 'Unknown Product') : (ingredientMap[log.itemId] || 'Unknown Ingredient')
+  }));
+
+  return sendSuccess(res, enrichedLogs);
 });

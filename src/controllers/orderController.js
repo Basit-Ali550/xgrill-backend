@@ -285,6 +285,8 @@ export const placeOrder = catchAsync(async (req, res) => {
 });
 
 // Update order status
+import { calculateProductCost } from '../utils/stockHelpers.js';
+
 export const updateOrderStatus = catchAsync(async (req, res) => {
   const { id } = req.params;
   const { status } = req.body;
@@ -293,10 +295,9 @@ export const updateOrderStatus = catchAsync(async (req, res) => {
     return sendError(res, 'Invalid status.');
   }
 
-  // Fetch full order details for stock logic
   const order = await prisma.order.findUnique({
     where: { id },
-    include: {
+    include: { 
       items: { 
         include: { 
           product: { include: { inventory: true, recipe: { include: { ingredient: true } } } },

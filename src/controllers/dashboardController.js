@@ -44,12 +44,17 @@ export const getDashboardStats = catchAsync(async (req, res) => {
   const investmentAdded = investmentAddedResult._sum.totalValue || 0;
 
   // 3. LOSS / WASTE
+  // 3. LOSS / WASTE
   const lossResult = await prisma.inventoryLog.aggregate({
     _sum: { totalValue: true },
     where: {
       createdAt: { gte: start, lte: end },
       totalValue: { lt: 0 },
-      reason: { in: ['Waste', 'Expired', 'WASTE', 'EXPIRED', 'waste', 'expired'] } 
+      // Exclude Sales and Restocks (though restocks are >0 usually). 
+      // Main exclusion is standard sales which are NOT waste.
+      NOT: {
+         reason: { contains: 'Sold', mode: 'insensitive' }
+      }
     }
   });
   const totalLoss = Math.abs(lossResult._sum.totalValue || 0);
