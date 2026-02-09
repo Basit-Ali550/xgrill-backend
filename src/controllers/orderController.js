@@ -90,7 +90,7 @@ export const getOrder = catchAsync(async (req, res) => {
 
   if (!order) return sendNotFound(res, 'Order');
 
-  if (req.user.role !== 'ADMIN' && order.userId !== req.user.id) {
+  if (req.user.role !== 'ADMIN' && req.user.role !== 'CHEF' && order.userId !== req.user.id) {
     return sendForbidden(res);
   }
 
