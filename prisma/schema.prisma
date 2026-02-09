@@ -17,6 +17,8 @@ model User {
   name      String
   phone     String?
   role      Role     @default(USER)
+  profileImage String?
+  idCardImage  String?
   orders    Order[]
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -167,6 +169,10 @@ model Deal {
 enum Role {
   USER
   ADMIN
+  DELIVERY_BOY
+  WAITER
+  CHEF
+  RECEPTIONIST
 }
 
 // Order status enum

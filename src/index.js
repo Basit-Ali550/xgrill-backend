@@ -80,7 +80,6 @@ const gracefulShutdown = async () => {
 process.on('SIGTERM', gracefulShutdown);
 process.on('SIGINT', gracefulShutdown);
 
-// Start server
 const PORT = config.port;
 
 server.listen(PORT, () => {
@@ -90,13 +89,5 @@ server.listen(PORT, () => {
    📡 REST API:    http://localhost:${PORT}/api/v1
    🔌 Socket.io:   http://localhost:${PORT}
    🌍 Environment: ${config.nodeEnv}
-
-   Available Endpoints:
-   ├── GET  /api/v1/health
-   ├── POST /api/v1/auth/register
-   ├── POST /api/v1/auth/login
-   ├── GET  /api/v1/products
-   ├── GET  /api/v1/orders
-   └── GET  /api/v1/inventory
   `);
 });

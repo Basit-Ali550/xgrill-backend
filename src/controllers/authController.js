@@ -14,7 +14,7 @@ const generateToken = (userId) => {
 
 // Register new user
 export const register = catchAsync(async (req, res) => {
-  const { email, password, name, phone, role } = req.body;
+  const { email, password, name, phone, role, profileImage, idCardImage } = req.body;
 
   const existingUser = await prisma.user.findUnique({
     where: { email },
@@ -33,12 +33,16 @@ export const register = catchAsync(async (req, res) => {
       name,
       phone,
       role: role || 'USER',
+      profileImage,
+      idCardImage,
     },
     select: {
       id: true,
       email: true,
       name: true,
       role: true,
+      profileImage: true,
+      idCardImage: true,
       createdAt: true,
     },
   });

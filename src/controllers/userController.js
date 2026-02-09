@@ -1,6 +1,7 @@
 import prisma from '../config/database.js';
 import catchAsync from '../utils/catchAsync.js';
 import { sendSuccess } from '../utils/responseHelper.js';
+import bcrypt from 'bcryptjs';
 
 // Get list of users (Admin only)
 export const getUsers = catchAsync(async (req, res) => {
@@ -23,6 +24,8 @@ export const getUsers = catchAsync(async (req, res) => {
       email: true,
       phone: true,
       role: true,
+      profileImage: true,
+      idCardImage: true,
       createdAt: true,
     },
     orderBy: { createdAt: 'desc' },
@@ -30,4 +33,70 @@ export const getUsers = catchAsync(async (req, res) => {
   });
 
   return sendSuccess(res, users);
+});
+
+// Get staff members (Admin only) - NOW INCLUDES 'USER' ROLE
+export const getStaff = catchAsync(async (req, res) => {
+  const staff = await prisma.user.findMany({
+    // Removed role filter to include everyone as per user request
+    // or we can explicitly list all roles if we want to be safe against future roles
+    // where: {
+    //   role: {
+    //     in: ['ADMIN', 'DELIVERY_BOY', 'WAITER', 'CHEF', 'RECEPTIONIST', 'USER'] 
+    //   }
+    // },
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      phone: true,
+      role: true,
+      profileImage: true,
+      idCardImage: true,
+      createdAt: true,
+    },
+    orderBy: { createdAt: 'desc' },
+  });
+
+  return sendSuccess(res, staff);
+});
+
+// Update User (Admin)
+export const updateUser = catchAsync(async (req, res) => {
+  const { id } = req.params;
+  const { name, email, phone, role, password, profileImage, idCardImage } = req.body;
+
+  const data = { name, email, phone, role, profileImage, idCardImage };
+  
+  if (password) {
+    data.password = await bcrypt.hash(password, 12);
+  }
+
+  const user = await prisma.user.update({
+    where: { id },
+    data,
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      phone: true,
+      role: true,
+      profileImage: true,
+      idCardImage: true,
+      createdAt: true,
+    }
+  });
+
+  return sendSuccess(res, user);
+});
+
+// Delete User (Admin)
+export const deleteUser = catchAsync(async (req, res) => {
+  const { id } = req.params;
+
+  await prisma.user.delete({
+    where: { id }
+  });
+
+  return sendSuccess(res, { message: 'User deleted successfully' });
 });
