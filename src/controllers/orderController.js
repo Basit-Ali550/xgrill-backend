@@ -99,7 +99,7 @@ export const getOrder = catchAsync(async (req, res) => {
 
 // Place order
 export const placeOrder = catchAsync(async (req, res) => {
-  const { items, notes, customerId } = req.body;
+  const { items, notes, customerId, phone, address } = req.body;
   const userId = (req.user.role === 'ADMIN' && customerId) ? customerId : req.user.id;
 
   if (!items || !Array.isArray(items) || items.length === 0) {
@@ -195,6 +195,8 @@ export const placeOrder = catchAsync(async (req, res) => {
         userId,
         totalAmount,
         notes,
+        phone, // Save Phone
+        address, // Save Address
         items: { create: orderItems },
       },
       include: {
@@ -440,7 +442,6 @@ export const cancelOrder = catchAsync(async (req, res) => {
            }
         }
       }
-      // Note: Deals handled similarly in full implementation
     }
 
     return updated;
