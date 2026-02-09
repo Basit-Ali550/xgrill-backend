@@ -178,8 +178,8 @@ enum Role {
 // Order status enum
 enum OrderStatus {
   PENDING
-  ACCEPTED
   PREPARING
+  PREPARED
   OUT_FOR_DELIVERY
   DELIVERED
   CANCELLED

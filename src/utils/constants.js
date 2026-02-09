@@ -11,8 +11,8 @@ export const DIRECT_SALE_CATEGORIES = [
 
 export const ORDER_STATUSES = [
   'PENDING',
-  'ACCEPTED',
   'PREPARING',
+  'PREPARED',
   'OUT_FOR_DELIVERY',
   'DELIVERED',
   'CANCELLED',

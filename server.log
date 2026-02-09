@@ -1,0 +1,91 @@
+
+> xgrill-backend@1.0.0 start
+> node src/index.js
+
+
+🚀 Grill-X Server is running!
+
+   📡 REST API:    http://localhost:5000/api/v1
+   🔌 Socket.io:   http://localhost:5000
+   🌍 Environment: development
+  
+🔌 Client connected: ydPZDemFlTQ8-t04AAAB (Admin User)
+👑 Admin joined: Admin User
+❌ Client disconnected: ydPZDemFlTQ8-t04AAAB
+GET /api/v1/orders
+GET /api/v1/orders
+🔌 Client connected: eOAMAfn-qC12kvnoAAAD (Admin User)
+👑 Admin joined: Admin User
+PATCH /api/v1/orders/785a4f12-6ef3-4a94-82e0-e961b545802e/status
+GET /api/v1/orders
+GET /api/v1/inventory
+GET /api/v1/inventory/logs?isLoss=true&startDate=2026-02-09&endDate=2026-02-09
+GET /api/v1/products
+GET /api/v1/dashboard/stats?startDate=2026-02-09&endDate=2026-02-09
+GET /api/v1/ingredients
+GET /api/v1/inventory
+GET /api/v1/orders
+GET /api/v1/products
+GET /api/v1/ingredients
+GET /api/v1/inventory/logs?isLoss=true&startDate=2026-02-09&endDate=2026-02-09
+GET /api/v1/dashboard/stats?startDate=2026-02-09&endDate=2026-02-09
+GET /api/v1/orders
+GET /api/v1/orders
+GET /api/v1/inventory/logs?isLoss=true&startDate=2026-02-09&endDate=2026-02-09
+GET /api/v1/orders
+GET /api/v1/ingredients
+GET /api/v1/inventory
+GET /api/v1/products
+GET /api/v1/dashboard/stats?startDate=2026-02-09&endDate=2026-02-09
+GET /api/v1/inventory
+GET /api/v1/ingredients
+GET /api/v1/inventory/logs?isLoss=true&startDate=2026-02-09&endDate=2026-02-09
+GET /api/v1/products
+GET /api/v1/orders
+GET /api/v1/dashboard/stats?startDate=2026-02-09&endDate=2026-02-09
+GET /api/v1/orders
+GET /api/v1/orders
+GET /api/v1/inventory/logs?isLoss=true&startDate=2026-02-09&endDate=2026-02-09
+GET /api/v1/orders
+GET /api/v1/inventory
+GET /api/v1/ingredients
+GET /api/v1/dashboard/stats?startDate=2026-02-09&endDate=2026-02-09
+GET /api/v1/products
+GET /api/v1/inventory
+GET /api/v1/orders
+GET /api/v1/ingredients
+GET /api/v1/inventory/logs?isLoss=true&startDate=2026-02-09&endDate=2026-02-09
+GET /api/v1/products
+GET /api/v1/dashboard/stats?startDate=2026-02-09&endDate=2026-02-09
+GET /api/v1/orders
+GET /api/v1/orders
+PATCH /api/v1/orders/785a4f12-6ef3-4a94-82e0-e961b545802e/status
+PATCH /api/v1/orders/785a4f12-6ef3-4a94-82e0-e961b545802e/status
+GET /api/v1/inventory/logs?isLoss=true&startDate=2026-02-09&endDate=2026-02-09
+GET /api/v1/ingredients
+GET /api/v1/products
+GET /api/v1/orders
+GET /api/v1/inventory
+GET /api/v1/dashboard/stats?startDate=2026-02-09&endDate=2026-02-09
+GET /api/v1/ingredients
+GET /api/v1/inventory
+GET /api/v1/inventory/logs?isLoss=true&startDate=2026-02-09&endDate=2026-02-09
+GET /api/v1/orders
+GET /api/v1/products
+GET /api/v1/dashboard/stats?startDate=2026-02-09&endDate=2026-02-09
+GET /api/v1/orders
+GET /api/v1/orders
+GET /api/v1/products
+GET /api/v1/products?includeInventory=true
+GET /api/v1/deals
+GET /api/v1/products
+GET /api/v1/products?includeInventory=true
+GET /api/v1/deals
+GET /api/v1/orders
+GET /api/v1/orders
+GET /api/v1/products
+GET /api/v1/products?includeInventory=true
+GET /api/v1/deals
+GET /api/v1/products
+GET /api/v1/products?includeInventory=true
+GET /api/v1/deals
