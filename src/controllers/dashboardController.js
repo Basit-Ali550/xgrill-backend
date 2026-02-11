@@ -6,8 +6,6 @@ import { calculateProductCost } from '../utils/stockHelpers.js';
 
 export const getDashboardStats = catchAsync(async (req, res) => {
   const { startDate, endDate } = req.query;
-
-  // Default to today if no date provided
   let start = new Date();
   start.setHours(0, 0, 0, 0);
   let end = new Date();
@@ -27,7 +25,7 @@ export const getDashboardStats = catchAsync(async (req, res) => {
     _sum: { totalAmount: true },
     where: {
       createdAt: { gte: start, lte: end },
-      status: 'DELIVERED'
+      status: { in: ['DELIVERED', 'COMPLETED'] }
     }
   });
   const revenue = revenueResult._sum.totalAmount || 0;
@@ -89,7 +87,10 @@ export const getDashboardStats = catchAsync(async (req, res) => {
 
   // C. Calculate COGS for Delivered Orders
   const deliveredOrders = await prisma.order.findMany({
-    where: { createdAt: { gte: start, lte: end }, status: 'DELIVERED' },
+    where: { 
+      createdAt: { gte: start, lte: end }, 
+      status: { in: ['DELIVERED', 'COMPLETED'] } 
+    },
     include: { items: true }
   });
 
@@ -128,7 +129,10 @@ export const getDashboardStats = catchAsync(async (req, res) => {
   const discountItems = await prisma.orderItem.findMany({
     where: {
       dealId: { not: null },
-      order: { status: 'DELIVERED', createdAt: { gte: start, lte: end } }
+      order: { 
+        status: { in: ['DELIVERED', 'COMPLETED'] },
+        createdAt: { gte: start, lte: end } 
+      }
     },
     include: { deal: true }
   });
@@ -137,6 +141,37 @@ export const getDashboardStats = catchAsync(async (req, res) => {
     const discountPerItem = (item.deal.originalPrice || 0) - (item.deal.dealPrice || 0);
     return sum + (discountPerItem * item.quantity);
   }, 0);
+  // 6. COUNTS
+  // Date-Filtered Orders
+  const totalOrders = await prisma.order.count({
+    where: {
+      createdAt: { gte: start, lte: end }
+    }
+  });
+
+  // Deals Sold
+  const dealsSoldResult = await prisma.orderItem.aggregate({
+    _sum: { quantity: true },
+    where: {
+      dealId: { not: null },
+      order: {
+        createdAt: { gte: start, lte: end },
+        status: { in: ['DELIVERED', 'COMPLETED'] }
+      }
+    }
+  });
+  const dealsSold = dealsSoldResult._sum.quantity || 0;
+
+  const totalProducts = await prisma.product.count({ where: { isActive: true } });
+  
+  // Low Stock
+  let lowStockItems = 0;
+  inventoryItems.forEach(item => {
+    if (item.quantity <= item.lowStockThreshold) lowStockItems++;
+  });
+  ingredients.forEach(item => {
+    if (item.stock <= item.lowStockThreshold) lowStockItems++;
+  });
 
   return sendSuccess(res, {
     revenue,
@@ -148,7 +183,11 @@ export const getDashboardStats = catchAsync(async (req, res) => {
     currentInvestment,
     totalCustomers,
     activeDeals,
+    dealsSold, // New metric
     totalDiscountGiven,
+    totalOrders,
+    totalProducts,
+    lowStockItems,
     dateRange: { start, end }
   });
 });
