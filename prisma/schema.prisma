@@ -115,20 +115,38 @@ model ProductVariant {
   @@map("product_variants")
 }
 
+// Table Session model - Tracks customer sessions on shared tablets
+model TableSession {
+  id            String   @id @default(uuid())
+  customerName  String
+  customerPhone String
+  isActive      Boolean  @default(true)
+  deviceId      String?
+  orders        Order[]
+  createdAt     DateTime @default(now())
+  closedAt      DateTime?
+
+  @@map("table_sessions")
+}
+
 // Order model
 model Order {
-  id          String      @id @default(uuid())
-  orderNumber String      @unique
-  userId      String
-  user        User        @relation(fields: [userId], references: [id])
-  items       OrderItem[]
-  status      OrderStatus @default(PENDING)
-  totalAmount Float
-  notes       String?
-  phone       String?
-  address     String?
-  createdAt   DateTime    @default(now())
-  updatedAt   DateTime    @updatedAt
+  id            String      @id @default(uuid())
+  orderNumber   String      @unique
+  userId        String
+  user          User        @relation(fields: [userId], references: [id])
+  items         OrderItem[]
+  status        OrderStatus @default(PENDING)
+  totalAmount   Float
+  notes         String?
+  phone         String?
+  address       String?
+  customerName  String?
+  customerPhone String?
+  sessionId     String?
+  session       TableSession? @relation(fields: [sessionId], references: [id])
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
 
   @@map("orders")
 }
