@@ -15,6 +15,7 @@ export const ORDER_STATUSES = [
   'PREPARED',
   'OUT_FOR_DELIVERY',
   'DELIVERED',
+  'COMPLETED',
   'CANCELLED',
 ];
 

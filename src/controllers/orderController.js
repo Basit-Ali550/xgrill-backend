@@ -1,7 +1,7 @@
 import prisma from '../config/database.js';
 import catchAsync from '../utils/catchAsync.js';
 import { sendSuccess, sendCreated, sendError, sendNotFound, sendForbidden } from '../utils/responseHelper.js';
-import { emit } from '../utils/socketEmitter.js';
+import { emit, getIO, emitToUser } from '../utils/socketEmitter.js';
 import { ORDER_STATUSES } from '../utils/constants.js';
 import { generateOrderNumber, checkLowStockAlert, convertToStorageUnit } from '../utils/stockHelpers.js';
 
@@ -191,12 +191,12 @@ export const placeOrder = catchAsync(async (req, res) => {
   const order = await prisma.$transaction(async (tx) => {
     const newOrder = await tx.order.create({
       data: {
-        orderNumber: generateOrderNumber(),
+        orderNumber: await generateOrderNumber(tx),
         userId,
         totalAmount,
         notes,
-        phone, // Save Phone
-        address, // Save Address
+        phone,
+        address,
         customerName: customerName || null,
         customerPhone: customerPhone || null,
         sessionId: sessionId || null,
@@ -262,8 +262,7 @@ export const placeOrder = catchAsync(async (req, res) => {
   if (io) {
     io.emit('new_order', order);
     
-    // Check and emit alerts for all affected items
-    // (Ideally optimize this to gather all affected IDs first, but keeping valid logic for now)
+   
     const affectedProductIds = new Set();
     
     items.forEach(item => {
@@ -366,16 +365,97 @@ export const updateOrderStatus = catchAsync(async (req, res) => {
         // NOTE: Deal logic should ideally be similar but skipping for brevity as main flow is Product
       }
     }
+
+    // 3. Handle COMPLETED — auto-complete all session orders + close session
+    if (status === 'COMPLETED' && order.sessionId) {
+      // Find all other orders in this session that aren't already COMPLETED/CANCELLED
+      const sessionOrders = await tx.order.findMany({
+        where: {
+          sessionId: order.sessionId,
+          id: { not: id },
+          status: { notIn: ['COMPLETED', 'CANCELLED'] },
+        },
+      });
+
+      // Auto-complete all remaining session orders
+      if (sessionOrders.length > 0) {
+        await tx.order.updateMany({
+          where: {
+            sessionId: order.sessionId,
+            id: { not: id },
+            status: { notIn: ['COMPLETED', 'CANCELLED'] },
+          },
+          data: { status: 'COMPLETED' },
+        });
+      }
+
+      // Close the session
+      await tx.tableSession.update({
+        where: { id: order.sessionId },
+        data: { isActive: false, closedAt: new Date() },
+      });
+    }
     
     return updatedOrder;
   });
 
+  // Emit status update for this order
   emit(req, 'order_status_update', {
     orderId: result.id,
     orderNumber: result.orderNumber,
     status: result.status,
     userId: result.userId,
   });
+
+  // Emit specific update to user (ensures mobile gets it)
+  emitToUser(req, result.userId, 'my_order_updated', {
+    orderId: result.id,
+    orderNumber: result.orderNumber,
+    status: result.status,
+  });
+
+  // If COMPLETED with session — emit updates for all session orders + session_completed event
+  if (status === 'COMPLETED' && order.sessionId) {
+    const io = getIO(req);
+
+    // Fetch all session orders to emit individual updates
+    const allSessionOrders = await prisma.order.findMany({
+      where: { sessionId: order.sessionId },
+      select: { id: true, orderNumber: true, status: true, userId: true, totalAmount: true },
+    });
+
+    // Emit status update for each sibling order (so admin Kanban moves them too)
+    for (const sOrder of allSessionOrders) {
+      if (sOrder.id !== id) {
+        io?.emit('order_status_update', {
+          orderId: sOrder.id,
+          orderNumber: sOrder.orderNumber,
+          status: sOrder.status,
+          userId: sOrder.userId,
+        });
+      }
+    }
+
+    // Calculate grand total
+    const grandTotal = allSessionOrders
+      .filter(o => o.status !== 'CANCELLED')
+      .reduce((sum, o) => sum + o.totalAmount, 0);
+
+    // Emit session_completed to the user's mobile so it auto-clears session
+    io?.to(`user:${result.userId}`).emit('session_completed', {
+      sessionId: order.sessionId,
+      grandTotal,
+      orderCount: allSessionOrders.length,
+      message: `Session completed! Total bill: Rs ${grandTotal}`,
+    });
+
+    // Also emit to admins
+    io?.to('admins').emit('session_completed', {
+      sessionId: order.sessionId,
+      grandTotal,
+      orderCount: allSessionOrders.length,
+    });
+  }
 
   return sendSuccess(res, result, 'Order status updated.');
 });

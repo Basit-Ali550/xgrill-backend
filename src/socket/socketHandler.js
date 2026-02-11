@@ -88,7 +88,7 @@ export const initializeSocket = (io) => {
 
         const order = await prisma.order.create({
           data: {
-            orderNumber: generateOrderNumber('XG'),
+            orderNumber: await generateOrderNumber(prisma, 'XG'),
             userId: socket.user.id,
             totalAmount,
             status: 'PENDING',

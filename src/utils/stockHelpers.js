@@ -1,9 +1,26 @@
 
 
-export const generateOrderNumber = (prefix = 'ORD') => {
-  const timestamp = Date.now().toString(36).toUpperCase();
-  const random = Math.random().toString(36).substring(2, 6).toUpperCase();
-  return `${prefix}-${timestamp}-${random}`;
+export const generateOrderNumber = async (prisma, prefix = 'ORD') => {
+  try {
+    const lastOrder = await prisma.order.findFirst({
+      orderBy: { createdAt: 'desc' },
+    });
+
+    let nextNum = 1000;
+    if (lastOrder && lastOrder.orderNumber) {
+      const parts = lastOrder.orderNumber.split('-');
+      const lastNum = parseInt(parts[parts.length - 1], 10);
+      if (!isNaN(lastNum)) {
+        nextNum = lastNum + 1;
+      }
+    }
+
+    return `${prefix}-${nextNum}`;
+  } catch (error) {
+    // Fallback if DB fails or parsing fails
+    const random = Math.floor(1000 + Math.random() * 9000);
+    return `${prefix}-${random}`;
+  }
 };
 export const convertToStorageUnit = (quantity, recipeUnit, storageUnit) => {
   if (!recipeUnit || recipeUnit === storageUnit) {
