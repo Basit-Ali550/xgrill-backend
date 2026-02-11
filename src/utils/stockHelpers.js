@@ -115,15 +115,16 @@ export const syncAllProductsActiveStatus = async (prisma) => {
         data: { isActive: false }
       });
       deactivated.push(product.name);
-    } else if (!product.isActive && hasIngredients && product.recipe?.length > 0) {
-      // Product was deactivated due to ingredients, now can be reactivated
-      // Only auto-reactivate if it has a recipe (was auto-deactivated)
+    } 
+    // Auto-reactivation removed to allow manual control. 
+    // If admin sets Inactive, it should stay Inactive even if stock is available.
+    /* else if (!product.isActive && hasIngredients && product.recipe?.length > 0) {
       await prisma.product.update({
         where: { id: product.id },
         data: { isActive: true }
       });
       activated.push(product.name);
-    }
+    } */
   }
 
   if (deactivated.length > 0 || activated.length > 0) {
