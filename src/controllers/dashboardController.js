@@ -117,7 +117,43 @@ export const getDashboardStats = catchAsync(async (req, res) => {
   const ingredients = await prisma.ingredient.findMany();
   const ingredientInvestment = ingredients.reduce((sum, item) => sum + (item.stock * (item.costPerUnit || 0)), 0);
   
-  const currentInvestment = productInvestment + ingredientInvestment;
+  let currentInvestment = productInvestment + ingredientInvestment;
+
+  // If Date Filter is applied (and endDate is in the past), calculate Historical Stock Value
+  // Formula: HistoricValue = CurrentValue + COGS(Future) - NetInventoryLogChange(Future)
+  const now = new Date();
+  if (end < now) {
+     const futureOrders = await prisma.order.findMany({
+       where: {
+         createdAt: { gt: end },
+         status: { not: 'CANCELLED' }
+       },
+       include: { items: true }
+     });
+
+     let futureCOGS = 0;
+     futureOrders.forEach(order => {
+       order.items.forEach(item => {
+         if (item.productId) {
+           futureCOGS += (productCostMap[item.productId] || 0) * item.quantity;
+         } else if (item.dealId) {
+            // Recalculate deal cost if needed or use map
+            // dealCostMap is built above
+            futureCOGS += (dealCostMap[item.dealId] || 0) * item.quantity;
+         }
+       });
+     });
+
+     const futureLogs = await prisma.inventoryLog.aggregate({
+       _sum: { totalValue: true },
+       where: { createdAt: { gt: end } }
+     });
+     
+     const netLogChange = futureLogs._sum.totalValue || 0;
+     
+     // Rollback
+     currentInvestment = currentInvestment + futureCOGS - netLogChange;
+  }
 
   // Total Customers
   const totalCustomers = await prisma.user.count({ where: { role: 'USER' } });

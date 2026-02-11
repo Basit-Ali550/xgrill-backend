@@ -161,6 +161,7 @@ model OrderItem {
   dealId    String?
   deal      Deal?    @relation(fields: [dealId], references: [id])
   quantity  Int
+  size      String?   // Variant size if applicable
   price     Float
 
   @@map("order_items")

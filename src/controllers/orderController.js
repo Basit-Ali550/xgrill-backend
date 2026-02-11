@@ -112,7 +112,7 @@ export const placeOrder = catchAsync(async (req, res) => {
 
   const products = await prisma.product.findMany({
     where: { id: { in: productIds }, isActive: true },
-    include: { inventory: true, recipe: { include: { ingredient: true } } },
+    include: { inventory: true, recipe: { include: { ingredient: true } }, variants: true },
   });
 
   const deals = await prisma.deal.findMany({
@@ -155,8 +155,29 @@ export const placeOrder = catchAsync(async (req, res) => {
         }
       }
 
-      orderItems.push({ productId: product.id, quantity: item.quantity, price: product.basePrice });
-      totalAmount += product.basePrice * item.quantity;
+      let price = product.basePrice;
+      let size = item.size || null;
+
+      // Handle Size Variant
+      if (item.size) {
+        // If size is provided, verify it exists in variants
+        const variant = product.variants?.find(v => v.size === item.size);
+        if (variant) {
+          price = variant.price;
+        } else {
+           // Fallback or error? For now, if size is invalid, we might error or fallback.
+           // User expects size. If wrong size sent, let's keep it but maybe use basePrice or error?
+           // Best to error if user asked for "Large" and it doesn't exist.
+           return sendError(res, `Invalid size '${item.size}' for product ${product.name}`);
+        }
+      } else if (product.hasSizes && (product.variants?.length > 0)) {
+         // If product has variants but no size provided, maybe error?
+         // Or default to basePrice?
+         // For now, allow basePrice if no size sent (e.g. legacy/simple order).
+      }
+
+      orderItems.push({ productId: product.id, quantity: item.quantity, price, size });
+      totalAmount += price * item.quantity;
 
     } else if (item.dealId) {
       const deal = deals.find(d => d.id === item.dealId);
