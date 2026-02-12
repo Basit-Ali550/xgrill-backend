@@ -23,11 +23,12 @@ export const getAllInventory = catchAsync(async (req, res) => {
 
 // Create inventory item
 export const createInventoryItem = catchAsync(async (req, res) => {
-  const { name, category, brand, unitType, size, basePrice, purchasePrice, quantity, lowStockThreshold, expiryDate, isActive = true, isServiceSupply = false } = req.body;
+  const { name, category, brand, unitType, size, basePrice, purchasePrice, quantity, lowStockThreshold, expiryDate, image, isActive = true, isServiceSupply = false } = req.body;
   const product = await prisma.$transaction(async (prisma) => {
     const newProduct = await prisma.product.create({
       data: {
         name, category, brand, unitType,
+        image, // Add image
         basePrice: isServiceSupply ? 0 : (parseFloat(basePrice) || 0),
         purchasePrice: purchasePrice ? parseFloat(purchasePrice) : 0,
         isActive,
