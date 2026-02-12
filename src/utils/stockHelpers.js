@@ -95,46 +95,30 @@ export const checkProductIngredientsAvailable = (product) => {
 };
 
 export const syncAllProductsActiveStatus = async (prisma) => {
-  // Get all products with recipes
-  const products = await prisma.product.findMany({
-    where: { isInventoryOnly: false },
-    include: { recipe: { include: { ingredient: true } } }
-  });
+  // REFACTORED: Use raw SQL to bulk update products instead of iterating in Node.js
+  // Deactivate products that have any ingredient with 0 stock
+  const deactivatedCount = await prisma.$executeRaw`
+    UPDATE "products"
+    SET "isActive" = false
+    WHERE "isActive" = true
+    AND EXISTS (
+      SELECT 1 
+      FROM "product_recipes" pr
+      JOIN "ingredients" i ON pr."ingredientId" = i.id
+      WHERE pr."productId" = "products".id
+      AND i.stock <= 0
+    )
+  `;
 
-  const deactivated = [];
-  const activated = [];
-
-  for (const product of products) {
-    const hasIngredients = checkProductIngredientsAvailable(product);
-    
-    // Only update if status needs to change
-    if (product.isActive && !hasIngredients) {
-      // Product should be deactivated
-      await prisma.product.update({
-        where: { id: product.id },
-        data: { isActive: false }
-      });
-      deactivated.push(product.name);
-    } 
-    // Auto-reactivation removed to allow manual control. 
-    // If admin sets Inactive, it should stay Inactive even if stock is available.
-    /* else if (!product.isActive && hasIngredients && product.recipe?.length > 0) {
-      await prisma.product.update({
-        where: { id: product.id },
-        data: { isActive: true }
-      });
-      activated.push(product.name);
-    } */
-  }
-
-  if (deactivated.length > 0 || activated.length > 0) {
-    console.log(`Auto-activation sync: Deactivated ${deactivated.length}, Activated ${activated.length}`);
+  if (deactivatedCount > 0) {
+    console.log(`Auto-activation sync: Deactivated ${deactivatedCount} products.`);
   }
 
   // After syncing products, also sync deals
   await syncDealsStatusWithProducts(prisma);
 
-  return { updated: deactivated.length + activated.length, deactivated, activated };
+  // Return counts (deactivated lists are no longer available without extra query, which defeats optimization)
+  return { updated: deactivatedCount, deactivated: [], activated: [] };
 };
 
 export const syncDealsStatusWithProducts = async (prisma) => {

@@ -3,11 +3,6 @@ import catchAsync from '../utils/catchAsync.js';
 import { sendSuccess, sendCreated, sendError, sendNotFound } from '../utils/responseHelper.js';
 import { emit } from '../utils/socketEmitter.js';
 
-/**
- * Check if all ingredients for a product are available (stock > 0)
- * @param {string} productId 
- * @returns {Promise<boolean>}
- */
 async function checkProductIngredientsAvailable(productId) {
   const recipe = await prisma.productRecipe.findMany({
     where: { productId },
@@ -20,12 +15,6 @@ async function checkProductIngredientsAvailable(productId) {
   // Check if all ingredients have stock > 0
   return recipe.every(r => r.ingredient.stock > 0);
 }
-
-/**
- * Update product isActive status based on ingredient availability
- * @param {string} ingredientId - The ingredient that was updated
- * @param {object} req - Request object for socket emit
- */
 async function updateProductsActivationStatus(ingredientId, req) {
   // Find all products using this ingredient
   const affectedRecipes = await prisma.productRecipe.findMany({
@@ -171,8 +160,6 @@ export const adjustStock = catchAsync(async (req, res) => {
     return updatedIngredient;
   });
 
-  // Auto-activate/deactivate products based on stock change
-  // If stock went from 0 to >0, or from >0 to 0, update affected products
   if ((oldStock === 0 && newStock > 0) || (oldStock > 0 && newStock === 0)) {
     await updateProductsActivationStatus(id, req);
   }

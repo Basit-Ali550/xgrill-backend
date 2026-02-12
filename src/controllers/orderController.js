@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import prisma from '../config/database.js';
 import catchAsync from '../utils/catchAsync.js';
 import { sendSuccess, sendCreated, sendError, sendNotFound, sendForbidden } from '../utils/responseHelper.js';
@@ -27,33 +28,33 @@ export const getAllOrders = catchAsync(async (req, res) => {
     orderBy: { createdAt: 'desc' },
   });
 
-  // For orders with deals, expand the product names
+  // OPTIMIZED: Efficiently fetch deal products in one batch
   const dealProductIds = new Set();
   orders.forEach(order => {
     order.items.forEach(item => {
-      if (item.deal && item.deal.products) {
+      if (item.deal?.products?.length) {
         item.deal.products.forEach(pid => dealProductIds.add(pid));
       }
     });
   });
 
-  // Fetch all product names for deals
-  const dealProducts = await prisma.product.findMany({
-    where: { id: { in: Array.from(dealProductIds) } },
-    select: { id: true, name: true }
-  });
-
-  const productMap = {};
-  dealProducts.forEach(p => { productMap[p.id] = p.name; });
-
-  // Attach product names to deals
-  orders.forEach(order => {
-    order.items.forEach(item => {
-      if (item.deal && item.deal.products) {
-        item.deal.productNames = item.deal.products.map(pid => productMap[pid] || 'Unknown');
-      }
+  if (dealProductIds.size > 0) {
+    const dealProducts = await prisma.product.findMany({
+      where: { id: { in: Array.from(dealProductIds) } },
+      select: { id: true, name: true }
     });
-  });
+  
+    const productMap = new Map(dealProducts.map(p => [p.id, p.name]));
+  
+    // Attach product names to deals
+    orders.forEach(order => {
+      order.items.forEach(item => {
+        if (item.deal?.products?.length) {
+          item.deal.productNames = item.deal.products.map(pid => productMap.get(pid) || 'Unknown');
+        }
+      });
+    });
+  }
 
   return sendSuccess(res, orders);
 });
@@ -96,8 +97,6 @@ export const getOrder = catchAsync(async (req, res) => {
 
   return sendSuccess(res, order);
 });
-
-// Place order
 export const placeOrder = catchAsync(async (req, res) => {
   const { items, notes, customerId, phone, address, customerName, customerPhone, sessionId } = req.body;
   const userId = (req.user.role === 'ADMIN' && customerId) ? customerId : req.user.id;
@@ -125,14 +124,27 @@ export const placeOrder = catchAsync(async (req, res) => {
     dealProductIds = [...dealProductIds, ...deal.products];
   });
   
-  // Fetch all products involved in deals
+  // Fetch all products involved in deals (distinct)
+  const uniqueDealProductIds = [...new Set(dealProductIds)];
   const dealProducts = await prisma.product.findMany({
-    where: { id: { in: dealProductIds } },
+    where: { id: { in: uniqueDealProductIds } },
     include: { inventory: true, recipe: { include: { ingredient: true } } },
   });
 
   const orderItems = [];
   let totalAmount = 0;
+  
+  // Preparation for Bulk Updates
+  const inventoryDeductions = new Map(); // productId -> quantity
+  const ingredientDeductions = new Map(); // ingredientId -> quantity
+
+  const addToInventoryDeduction = (pid, qty) => {
+    inventoryDeductions.set(pid, (inventoryDeductions.get(pid) || 0) + qty);
+  };
+  
+  const addToIngredientDeduction = (ingId, qty) => {
+    ingredientDeductions.set(ingId, (ingredientDeductions.get(ingId) || 0) + qty);
+  };
 
   // 2. Validate Stock & Calculate Total
   for (const item of items) {
@@ -140,11 +152,12 @@ export const placeOrder = catchAsync(async (req, res) => {
       const product = products.find((p) => p.id === item.productId);
       if (!product) return sendError(res, `Product not found: ${item.productId}`);
 
-      // Check stock for product
+      // Check validity and calculate deductions
       if (product.inventory) {
         if (product.inventory.quantity < item.quantity) {
           return sendError(res, `Insufficient stock for ${product.name}`);
         }
+        addToInventoryDeduction(product.id, item.quantity);
       } else if (product.recipe && product.recipe.length > 0) {
         for (const recipeItem of product.recipe) {
           const convertedQty = convertToStorageUnit(recipeItem.quantityRequired, recipeItem.unit, recipeItem.ingredient.unit);
@@ -152,6 +165,7 @@ export const placeOrder = catchAsync(async (req, res) => {
           if (recipeItem.ingredient.stock < requiredQty) {
             return sendError(res, `Insufficient ingredient: ${recipeItem.ingredient.name} for ${product.name}`);
           }
+          addToIngredientDeduction(recipeItem.ingredientId, requiredQty);
         }
       }
 
@@ -160,20 +174,12 @@ export const placeOrder = catchAsync(async (req, res) => {
 
       // Handle Size Variant
       if (item.size) {
-        // If size is provided, verify it exists in variants
         const variant = product.variants?.find(v => v.size === item.size);
         if (variant) {
           price = variant.price;
         } else {
-           // Fallback or error? For now, if size is invalid, we might error or fallback.
-           // User expects size. If wrong size sent, let's keep it but maybe use basePrice or error?
-           // Best to error if user asked for "Large" and it doesn't exist.
            return sendError(res, `Invalid size '${item.size}' for product ${product.name}`);
         }
-      } else if (product.hasSizes && (product.variants?.length > 0)) {
-         // If product has variants but no size provided, maybe error?
-         // Or default to basePrice?
-         // For now, allow basePrice if no size sent (e.g. legacy/simple order).
       }
 
       orderItems.push({ productId: product.id, quantity: item.quantity, price, size });
@@ -183,15 +189,16 @@ export const placeOrder = catchAsync(async (req, res) => {
       const deal = deals.find(d => d.id === item.dealId);
       if (!deal) return sendError(res, `Deal not found: ${item.dealId}`);
 
-      // Check stock for all products in the deal
+      // Check stock for all products in the deal & calculate deductions
       for (const prodId of deal.products) {
         const product = dealProducts.find(p => p.id === prodId);
-        if (!product) continue;
+        if (!product) continue; // Should we error? Assuming deal products typically exist.
 
         if (product.inventory) {
            if (product.inventory.quantity < item.quantity) { 
              return sendError(res, `Insufficient stock for ${product.name} (in Deal: ${deal.name})`);
            }
+           addToInventoryDeduction(product.id, item.quantity);
         } else if (product.recipe && product.recipe.length > 0) {
           for (const recipeItem of product.recipe) {
             const convertedQty = convertToStorageUnit(recipeItem.quantityRequired, recipeItem.unit, recipeItem.ingredient.unit);
@@ -199,6 +206,7 @@ export const placeOrder = catchAsync(async (req, res) => {
             if (recipeItem.ingredient.stock < requiredQty) {
               return sendError(res, `Insufficient ingredient: ${recipeItem.ingredient.name} for ${product.name} (in Deal: ${deal.name})`);
             }
+            addToIngredientDeduction(recipeItem.ingredientId, requiredQty);
           }
         }
       }
@@ -234,46 +242,33 @@ export const placeOrder = catchAsync(async (req, res) => {
       },
     });
 
-    // Deduct Stock
-    for (const item of items) {
-      if (item.productId) {
-         const product = products.find(p => p.id === item.productId);
-         if (product.inventory) {
-            await tx.inventory.update({
-              where: { productId: item.productId },
-              data: { quantity: { decrement: item.quantity } },
-            });
-         } else if (product.recipe && product.recipe.length > 0) {
-            for (const recipeItem of product.recipe) {
-              const convertedQty = convertToStorageUnit(recipeItem.quantityRequired, recipeItem.unit, recipeItem.ingredient.unit);
-              await tx.ingredient.update({
-                where: { id: recipeItem.ingredientId },
-                data: { stock: { decrement: convertedQty * item.quantity } }
-              });
-            }
-         }
-      } else if (item.dealId) {
-        const deal = deals.find(d => d.id === item.dealId);
-        for (const prodId of deal.products) {
-           const product = dealProducts.find(p => p.id === prodId);
-           if (!product) continue;
-           
-           if (product.inventory) {
-              await tx.inventory.update({
-                where: { productId: prodId },
-                data: { quantity: { decrement: item.quantity } },
-              });
-           } else if (product.recipe && product.recipe.length > 0) {
-              for (const recipeItem of product.recipe) {
-                const convertedQty = convertToStorageUnit(recipeItem.quantityRequired, recipeItem.unit, recipeItem.ingredient.unit);
-                await tx.ingredient.update({
-                  where: { id: recipeItem.ingredientId },
-                  data: { stock: { decrement: convertedQty * item.quantity } }
-                });
-              }
-           }
-        }
-      }
+    // REFACTORED: Bulk Deduct Stock using Raw SQL
+    // 1. Inventory Updates (Direct Products)
+    if (inventoryDeductions.size > 0) {
+       const values = Array.from(inventoryDeductions.entries())
+         .map(([pid, qty]) => `('${pid}', ${qty})`)
+         .join(', ');
+       
+       await tx.$executeRawUnsafe(`
+         UPDATE "inventory" as i
+         SET quantity = i.quantity - v.qty
+         FROM (VALUES ${values}) as v(pid, qty)
+         WHERE i."productId" = v.pid
+       `);
+    }
+
+    // 2. Ingredient Updates (Recipe Products)
+    if (ingredientDeductions.size > 0) {
+       const values = Array.from(ingredientDeductions.entries())
+         .map(([iid, qty]) => `('${iid}', ${qty})`)
+         .join(', ');
+         
+       await tx.$executeRawUnsafe(`
+         UPDATE "ingredients" as ing
+         SET stock = ing.stock - v.qty
+         FROM (VALUES ${values}) as v(id, qty)
+         WHERE ing.id = v.id
+       `);
     }
 
     return newOrder;
@@ -283,27 +278,24 @@ export const placeOrder = catchAsync(async (req, res) => {
   if (io) {
     io.emit('new_order', order);
     
-   
-    const affectedProductIds = new Set();
+    // Check for low stock alerts (Optimized: only fetch affected items)
+    const affectedInventoryPids = Array.from(inventoryDeductions.keys());
+    // For ingredients, we also need to check. But stockHelpers 'checkLowStockAlert' is for products.
+    // 'checkIngredientLowStock' exists too.
     
-    items.forEach(item => {
-      if (item.productId) affectedProductIds.add(item.productId);
-      if (item.dealId) {
-        const deal = deals.find(d => d.id === item.dealId);
-        deal?.products.forEach(pid => affectedProductIds.add(pid));
-      }
-    });
-
-    for (const pid of affectedProductIds) {
-       const inventory = await prisma.inventory.findUnique({
-          where: { productId: pid },
-          include: { product: true },
-       });
-       if (inventory) {
-          checkLowStockAlert(inventory, io);
-          io.emit('inventory_update', inventory);
-       }
+    if (affectedInventoryPids.length > 0) {
+      const updatedInventories = await prisma.inventory.findMany({
+        where: { productId: { in: affectedInventoryPids } },
+        include: { product: true }
+      });
+      updatedInventories.forEach(inv => {
+         checkLowStockAlert(inv, io);
+         io.emit('inventory_update', inv);
+      });
     }
+
+    // Ideally we should also check ingredients for low stock.
+    // TODO: Add ingredient low stock check here if needed.
   }
 
   return sendCreated(res, order, 'Order placed successfully.');

@@ -191,7 +191,7 @@ export const updateProduct = catchAsync(async (req, res) => {
           unit: item.unit || null
         }))
       };
-    }
+    } 
   }
 
   let product = await prisma.product.update({

@@ -86,23 +86,27 @@ export const getDashboardStats = catchAsync(async (req, res) => {
   });
 
   // C. Calculate COGS for Delivered Orders
-  const deliveredOrders = await prisma.order.findMany({
-    where: { 
-      createdAt: { gte: start, lte: end }, 
-      status: { in: ['DELIVERED', 'COMPLETED'] } 
-    },
-    include: { items: true }
+  // C. Calculate COGS for Delivered Orders
+  // REFACTORED: Use groupBy to aggregate item quantities instead of fetching all orders
+  const soldItems = await prisma.orderItem.groupBy({
+    by: ['productId', 'dealId'],
+    _sum: { quantity: true },
+    where: {
+      order: {
+        createdAt: { gte: start, lte: end },
+        status: { in: ['DELIVERED', 'COMPLETED'] }
+      }
+    }
   });
 
   let cogs = 0;
-  deliveredOrders.forEach(order => {
-    order.items.forEach(item => {
-      if (item.productId) {
-        cogs += (productCostMap[item.productId] || 0) * item.quantity;
-      } else if (item.dealId) {
-        cogs += (dealCostMap[item.dealId] || 0) * item.quantity;
-      }
-    });
+  soldItems.forEach(item => {
+    const quantity = item._sum.quantity || 0;
+    if (item.productId) {
+      cogs += (productCostMap[item.productId] || 0) * quantity;
+    } else if (item.dealId) {
+      cogs += (dealCostMap[item.dealId] || 0) * quantity;
+    }
   });
 
   const grossProfit = revenue - cogs;
@@ -123,25 +127,26 @@ export const getDashboardStats = catchAsync(async (req, res) => {
   // Formula: HistoricValue = CurrentValue + COGS(Future) - NetInventoryLogChange(Future)
   const now = new Date();
   if (end < now) {
-     const futureOrders = await prisma.order.findMany({
+     // REFACTORED: Use groupBy for future orders
+     const futureSoldItems = await prisma.orderItem.groupBy({
+       by: ['productId', 'dealId'],
+       _sum: { quantity: true },
        where: {
-         createdAt: { gt: end },
-         status: { not: 'CANCELLED' }
-       },
-       include: { items: true }
+         order: {
+           createdAt: { gt: end },
+           status: { not: 'CANCELLED' }
+         }
+       }
      });
 
      let futureCOGS = 0;
-     futureOrders.forEach(order => {
-       order.items.forEach(item => {
-         if (item.productId) {
-           futureCOGS += (productCostMap[item.productId] || 0) * item.quantity;
-         } else if (item.dealId) {
-            // Recalculate deal cost if needed or use map
-            // dealCostMap is built above
-            futureCOGS += (dealCostMap[item.dealId] || 0) * item.quantity;
-         }
-       });
+     futureSoldItems.forEach(item => {
+       const quantity = item._sum.quantity || 0;
+       if (item.productId) {
+         futureCOGS += (productCostMap[item.productId] || 0) * quantity;
+       } else if (item.dealId) {
+          futureCOGS += (dealCostMap[item.dealId] || 0) * quantity;
+       }
      });
 
      const futureLogs = await prisma.inventoryLog.aggregate({

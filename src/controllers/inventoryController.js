@@ -1,4 +1,5 @@
 import prisma from '../config/database.js';
+import { Prisma } from '@prisma/client';
 import catchAsync from '../utils/catchAsync.js';
 import { sendSuccess, sendCreated, sendNotFound } from '../utils/responseHelper.js';
 import { emit } from '../utils/socketEmitter.js';
@@ -175,54 +176,43 @@ export const deleteInventoryItem = catchAsync(async (req, res) => {
 export const getInventoryLogs = catchAsync(async (req, res) => {
   const { type, reason, startDate, endDate } = req.query;
 
-  const where = {};
+  const conditions = [];
 
-  if (type) where.type = type;
-  if (reason) where.reason = { contains: reason, mode: 'insensitive' };
-  if (req.query.isLoss === 'true') where.totalValue = { lt: 0 };
-  
-  if (startDate || endDate) {
-    where.createdAt = {};
-    if (startDate) where.createdAt.gte = new Date(startDate);
-    if (endDate) {
-      const end = new Date(endDate);
-      end.setHours(23, 59, 59, 999);
-      where.createdAt.lte = end;
-    }
+  if (type) {
+    conditions.push(Prisma.sql`l."type" = ${type}`);
+  }
+  if (reason) {
+    conditions.push(Prisma.sql`l."reason" ILIKE ${'%' + reason + '%'}`);
+  }
+  if (req.query.isLoss === 'true') {
+    conditions.push(Prisma.sql`l."totalValue" < 0`);
   }
 
-  const logs = await prisma.inventoryLog.findMany({
-    where,
-    orderBy: { createdAt: 'desc' },
-     // Include product/ingredient details if possible? 
-     // Log contains itemId but relation is not defined in Schema for 'itemId'. 
-     // We might need to fetch item names separately or just show ID/Type for now if Schema not linked.
-     // Schema check: InventoryLog has NO relations.
-     // So we will just return logs. Frontend can try to match or we deal with names later.
-     // Actually, for better UX, we might want to fetch item names.
-  });
+  if (startDate) {
+    const start = new Date(startDate);
+    conditions.push(Prisma.sql`l."createdAt" >= ${start}`);
+  }
+  if (endDate) {
+    const end = new Date(endDate);
+    end.setHours(23, 59, 59, 999);
+    conditions.push(Prisma.sql`l."createdAt" <= ${end}`);
+  }
 
-  // Enrich logs with item names?
-  // Doing it efficiently:
-  const productIds = logs.filter(l => l.type === 'PRODUCT').map(l => l.itemId);
-  const ingredientIds = logs.filter(l => l.type === 'INGREDIENT').map(l => l.itemId);
+  const whereClause = conditions.length > 0
+    ? Prisma.sql`WHERE ${Prisma.join(conditions, ' AND ')}`
+    : Prisma.sql``;
 
-  const products = await prisma.product.findMany({ 
-    where: { id: { in: productIds } }, 
-    select: { id: true, name: true } 
-  });
-  const ingredients = await prisma.ingredient.findMany({ 
-    where: { id: { in: ingredientIds } }, 
-    select: { id: true, name: true } 
-  });
+  const logs = await prisma.$queryRaw`
+    SELECT 
+      l.*,
+      COALESCE(p.name, i.name) as "itemName",
+      COALESCE(p."unitType", i.unit) as "unit"
+    FROM "inventory_logs" l
+    LEFT JOIN "products" p ON l."itemId" = p.id AND l."type" = 'PRODUCT'
+    LEFT JOIN "ingredients" i ON l."itemId" = i.id AND l."type" = 'INGREDIENT'
+    ${whereClause}
+    ORDER BY l."createdAt" DESC
+  `;
 
-  const productMap = products.reduce((acc, p) => ({ ...acc, [p.id]: p.name }), {});
-  const ingredientMap = ingredients.reduce((acc, i) => ({ ...acc, [i.id]: i.name }), {});
-
-  const enrichedLogs = logs.map(log => ({
-    ...log,
-    itemName: log.type === 'PRODUCT' ? (productMap[log.itemId] || 'Unknown Product') : (ingredientMap[log.itemId] || 'Unknown Ingredient')
-  }));
-
-  return sendSuccess(res, enrichedLogs);
+  return sendSuccess(res, logs);
 });
