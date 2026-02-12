@@ -3,7 +3,7 @@ import catchAsync from '../utils/catchAsync.js';
 import { sendSuccess, sendCreated, sendNotFound } from '../utils/responseHelper.js';
 import { emit } from '../utils/socketEmitter.js';
 import { SIZE_CONFIG, DIRECT_SALE_CATEGORIES } from '../utils/constants.js';
-import { calculateProductCost, checkProductIngredientsAvailable, syncAllProductsActiveStatus, syncDealsStatusWithProducts } from '../utils/stockHelpers.js';
+import { checkProductIngredientsAvailable, syncAllProductsActiveStatus, syncDealsStatusWithProducts, getProductCostsFromDB } from '../utils/stockHelpers.js';
 
 // Get all products
 export const getAllProducts = catchAsync(async (req, res) => {
@@ -42,9 +42,13 @@ export const getAllProducts = catchAsync(async (req, res) => {
     orderBy: { createdAt: 'desc' },
   });
   
+  // REFACTORED: Use SQL query to calculate costs instead of JS map
+  const productIds = products.map(p => p.id);
+  const costMap = await getProductCostsFromDB(prisma, productIds);
+
   const productsWithCost = products.map(p => ({
     ...p,
-    calculatedCost: calculateProductCost(p),
+    calculatedCost: costMap[p.id] || 0,
     price: p.basePrice
   }));
 
@@ -67,9 +71,12 @@ export const getProduct = catchAsync(async (req, res) => {
     return sendNotFound(res, 'Product');
   }
 
+  // REFACTORED: Use SQL query for single product cost
+  const costMap = await getProductCostsFromDB(prisma, [product.id]);
+
   return sendSuccess(res, {
     ...product,
-    calculatedCost: calculateProductCost(product),
+    calculatedCost: costMap[product.id] || 0,
     price: product.basePrice
   });
 });

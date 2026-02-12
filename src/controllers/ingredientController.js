@@ -8,15 +8,10 @@ async function checkProductIngredientsAvailable(productId) {
     where: { productId },
     include: { ingredient: true }
   });
-
-  // If no recipe, product is always available
   if (recipe.length === 0) return true;
-
-  // Check if all ingredients have stock > 0
   return recipe.every(r => r.ingredient.stock > 0);
 }
 async function updateProductsActivationStatus(ingredientId, req) {
-  // Find all products using this ingredient
   const affectedRecipes = await prisma.productRecipe.findMany({
     where: { ingredientId },
     select: { productId: true }
@@ -26,22 +21,18 @@ async function updateProductsActivationStatus(ingredientId, req) {
 
   for (const productId of productIds) {
     const isAvailable = await checkProductIngredientsAvailable(productId);
-    
-    // Get current product state
+
     const product = await prisma.product.findUnique({
       where: { id: productId },
       select: { isActive: true, name: true }
     });
 
-    // Only update if status needs to change
     if (product && product.isActive !== isAvailable) {
       const updatedProduct = await prisma.product.update({
         where: { id: productId },
         data: { isActive: isAvailable },
         include: { variants: true, recipe: { include: { ingredient: true } } }
       });
-
-      // Emit socket event for real-time update
       emit(req, 'product_updated', { ...updatedProduct, price: updatedProduct.basePrice });
       
       console.log(`Product "${product.name}" auto-${isAvailable ? 'activated' : 'deactivated'} based on ingredient availability`);
@@ -51,8 +42,38 @@ async function updateProductsActivationStatus(ingredientId, req) {
 
 // Get all ingredients
 export const getAllIngredients = catchAsync(async (req, res) => {
+  const { unit, startDate, endDate, sort, order } = req.query;
+
+  const where = {};
+  if (unit) {
+    where.unit = unit;
+  }
+  if (startDate || endDate) {
+    where.createdAt = {};
+    if (startDate) {
+      const start = new Date(startDate);
+      start.setHours(0, 0, 0, 0);
+      where.createdAt.gte = start;
+    }
+    if (endDate) {
+      const end = new Date(endDate);
+      end.setHours(23, 59, 59, 999);
+      where.createdAt.lte = end;
+    }
+  }
+
+  // Sorting
+  const orderBy = {};
+  if (sort) {
+    orderBy[sort] = order === 'asc' ? 'asc' : 'desc';
+  } else {
+    // Default: Newest first
+    orderBy.createdAt = 'desc';
+  }
+
   const ingredients = await prisma.ingredient.findMany({
-    orderBy: { name: 'asc' },
+    where,
+    orderBy,
   });
 
   return sendSuccess(res, ingredients);

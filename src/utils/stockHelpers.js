@@ -152,3 +152,38 @@ export const syncDealsStatusWithProducts = async (prisma) => {
     }
   }
 };
+
+import { Prisma } from '@prisma/client';
+
+export const getProductCostsFromDB = async (prisma, productIds) => {
+  if (!productIds || productIds.length === 0) return {};
+
+  const costs = await prisma.$queryRaw`
+    SELECT 
+      pr."productId", 
+      SUM(
+        pr."quantityRequired" * (
+          CASE 
+            WHEN pr.unit = i.unit THEN 1
+            WHEN pr.unit = 'g' AND i.unit = 'kg' THEN 0.001
+            WHEN pr.unit = 'kg' AND i.unit = 'g' THEN 1000
+            WHEN pr.unit = 'ml' AND i.unit = 'l' THEN 0.001
+            WHEN pr.unit = 'l' AND i.unit = 'ml' THEN 1000
+            ELSE 1 
+          END
+        ) * i."costPerUnit"
+      ) as "totalCost"
+    FROM "product_recipes" pr
+    JOIN "ingredients" i ON pr."ingredientId" = i.id
+    WHERE pr."productId" IN (${Prisma.join(productIds)})
+    GROUP BY pr."productId"
+  `;
+
+  // Convert array to map
+  const costMap = {};
+  costs.forEach(c => {
+    costMap[c.productId] = c.totalCost || 0;
+  });
+  
+  return costMap;
+};
