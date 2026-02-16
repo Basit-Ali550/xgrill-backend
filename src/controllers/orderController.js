@@ -8,11 +8,25 @@ import { generateOrderNumber, checkLowStockAlert, convertToStorageUnit } from '.
 
 // Get all orders (Admin)
 export const getAllOrders = catchAsync(async (req, res) => {
-  const { status, userId } = req.query;
+  const { status, userId, startDate, endDate } = req.query;
 
   const where = {};
   if (status) where.status = status;
   if (userId) where.userId = userId;
+
+  // Date Filtering
+  if (startDate || endDate) {
+    where.createdAt = {};
+    if (startDate) {
+      where.createdAt.gte = new Date(startDate);
+    }
+    if (endDate) {
+      // Set to end of day
+      const end = new Date(endDate);
+      end.setHours(23, 59, 59, 999);
+      where.createdAt.lte = end;
+    }
+  }
 
   const orders = await prisma.order.findMany({
     where,
@@ -61,8 +75,21 @@ export const getAllOrders = catchAsync(async (req, res) => {
 
 // Get user's orders
 export const getMyOrders = catchAsync(async (req, res) => {
+  const { startDate, endDate } = req.query;
+  const where = { userId: req.user.id };
+
+  if (startDate || endDate) {
+    where.createdAt = {};
+    if (startDate) where.createdAt.gte = new Date(startDate);
+    if (endDate) {
+      const end = new Date(endDate);
+      end.setHours(23, 59, 59, 999);
+      where.createdAt.lte = end;
+    }
+  }
+
   const orders = await prisma.order.findMany({
-    where: { userId: req.user.id },
+    where,
     include: {
       items: { 
         include: { 
