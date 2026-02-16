@@ -550,7 +550,7 @@ export const removeItemFromOrder = catchAsync(async (req, res) => {
 
 export const addItemToOrder = catchAsync(async (req, res) => {
   const { id } = req.params;
-  const { productId, dealId, quantity, size } = req.body;
+    const { items: itemsArray, productId, dealId, quantity, size } = req.body;
 
   const order = await prisma.order.findUnique({
     where: { id },
@@ -558,77 +558,106 @@ export const addItemToOrder = catchAsync(async (req, res) => {
   });
 
   if (!order) return sendNotFound(res, 'Order');
-  const timeDiff = Date.now() - new Date(order.createdAt).getTime();
-  const threeMinutes = 2 * 60 * 1000;
-  if (timeDiff > threeMinutes) {
-     return sendError(res, 'Cannot add items after 3 minutes of order placement.', 403);
+
+  // Block adding items to completed or cancelled orders
+  if (['COMPLETED', 'CANCELLED'].includes(order.status)) {
+    return sendError(res, 'Cannot add items to a completed or cancelled order.', 403);
   }
 
-  let price = 0;
-  let itemData = {};
-
-  if (productId) {
-    const product = await prisma.product.findUnique({
-      where: { id: productId },
-      include: { inventory: true, variants: true }
-    });
-    if (!product) return sendNotFound(res, 'Product');
-
-    price = product.basePrice;
-    if (size) {
-      const variant = product.variants.find(v => v.size === size);
-      if (variant) price = variant.price;
-    }
-        if (product.inventory && product.inventory.quantity < quantity) {
-      return sendError(res, 'Insufficient stock');
-    }
-    
-    itemData = { productId, price, quantity, size };
-  } else if (dealId) {
-    const deal = await prisma.deal.findUnique({ where: { id: dealId } });
-    if (!deal) return sendNotFound(res, 'Deal');
-    price = deal.dealPrice;
-    itemData = { dealId, price, quantity };
+  // Normalize into an items array for uniform processing
+  let itemsToAdd = [];
+  if (itemsArray && Array.isArray(itemsArray) && itemsArray.length > 0) {
+    itemsToAdd = itemsArray;
+  } else if (productId || dealId) {
+    itemsToAdd = [{ productId, dealId, quantity, size }];
   } else {
-    return sendError(res, 'Product or Deal ID required');
+    return sendError(res, 'Items array or Product/Deal ID required');
+  }
+
+  // Validate all items and build order item data
+  const orderItemsData = [];
+  let additionalTotal = 0;
+
+  for (const item of itemsToAdd) {
+    const qty = item.quantity || 1;
+
+    if (item.productId) {
+      const product = await prisma.product.findUnique({
+        where: { id: item.productId },
+        include: { inventory: true, variants: true }
+      });
+      if (!product) return sendError(res, `Product not found: ${item.productId}`);
+
+      let price = product.basePrice;
+      if (item.size) {
+        const variant = product.variants?.find(v => v.size === item.size);
+        if (variant) price = variant.price;
+      }
+
+      if (product.inventory && product.inventory.quantity < qty) {
+        return sendError(res, `Insufficient stock for ${product.name}`);
+      }
+
+      orderItemsData.push({ productId: item.productId, price, quantity: qty, size: item.size || null });
+      additionalTotal += price * qty;
+
+    } else if (item.dealId) {
+      const deal = await prisma.deal.findUnique({ where: { id: item.dealId } });
+      if (!deal) return sendError(res, `Deal not found: ${item.dealId}`);
+
+      orderItemsData.push({ dealId: item.dealId, price: deal.dealPrice, quantity: qty });
+      additionalTotal += deal.dealPrice * qty;
+    }
+  }
+
+  if (orderItemsData.length === 0) {
+    return sendError(res, 'No valid items to add');
   }
 
   const updatedOrder = await prisma.$transaction(async (tx) => {
-     await tx.orderItem.create({
-       data: {
-         orderId: id,
-         ...itemData
-       }
-     });
-     if (productId) {
-        const product = await tx.product.findUnique({ where: { id: productId }, include: { inventory: true }});
-        if (product.inventory) {
+    // 1. Create all order items
+    for (const itemData of orderItemsData) {
+      await tx.orderItem.create({
+        data: { orderId: id, ...itemData }
+      });
+
+      // 2. Deduct inventory for products
+      if (itemData.productId) {
+        const product = await tx.product.findUnique({
+          where: { id: itemData.productId },
+          include: { inventory: true }
+        });
+        if (product?.inventory) {
           await tx.inventory.update({
-            where: { productId },
-            data: { quantity: { decrement: quantity } }
+            where: { productId: itemData.productId },
+            data: { quantity: { decrement: itemData.quantity } }
           });
         }
-     }
+      }
+    }
 
-     // 3. Update Total
-     const newTotal = order.totalAmount + (price * quantity);
-     return await tx.order.update({
-       where: { id },
-       data: { totalAmount: newTotal },
-       include: { items: { include: { product: true, deal: true } } }
-     });
+    // 3. Update Total
+    const newTotal = order.totalAmount + additionalTotal;
+    return await tx.order.update({
+      where: { id },
+      data: { totalAmount: newTotal },
+      include: {
+        user: { select: { id: true, name: true, email: true, phone: true } },
+        items: { include: { product: true, deal: true } }
+      }
+    });
   });
-  
+
   const io = req.app.get('io');
-  if(io) {
+  if (io) {
     emit(req, 'order_status_update', {
-        orderId: updatedOrder.id,
-        orderNumber: updatedOrder.orderNumber,
-        status: updatedOrder.status,
-        userId: updatedOrder.userId,
-        totalAmount: updatedOrder.totalAmount
+      orderId: updatedOrder.id,
+      orderNumber: updatedOrder.orderNumber,
+      status: updatedOrder.status,
+      userId: updatedOrder.userId,
+      totalAmount: updatedOrder.totalAmount
     });
   }
 
-  return sendSuccess(res, updatedOrder, 'Item added successfully');
+  return sendSuccess(res, updatedOrder, 'Items added successfully');
 });
