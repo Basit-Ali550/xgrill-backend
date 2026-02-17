@@ -83,27 +83,70 @@ export const getLowStock = catchAsync(async (req, res) => {
   return sendSuccess(res, lowStockItems);
 });
 
+// Get single inventory item
+export const getInventoryById = catchAsync(async (req, res) => {
+  const { id } = req.params;
+  const inventory = await prisma.inventory.findUnique({
+    where: { id },
+    include: { 
+      product: {
+        include: { variants: true }
+      }
+    },
+  });
+
+  if (!inventory) return sendNotFound(res, 'Inventory item');
+  
+  return sendSuccess(res, inventory);
+});
+
 // Update inventory
 export const updateInventory = catchAsync(async (req, res) => {
   const { id } = req.params;
-  const { quantity, lowStockThreshold } = req.body;
+  const { 
+    name, category, brand, unitType, size, basePrice, purchasePrice, 
+    quantity, lowStockThreshold, expiryDate, image, isActive, isServiceSupply 
+  } = req.body;
 
-  const inventory = await prisma.inventory.update({
-    where: { id },
-    data: {
-      quantity: quantity !== undefined ? parseInt(quantity) : undefined,
-      lowStockThreshold: lowStockThreshold !== undefined ? parseInt(lowStockThreshold) : undefined,
-    },
-    include: { product: true },
+  const inventory = await prisma.inventory.findUnique({ where: { id } });
+  if (!inventory) return sendNotFound(res, 'Inventory item');
+
+  const updatedInventory = await prisma.$transaction(async (prisma) => {
+    // 1. Update Product
+    await prisma.product.update({
+      where: { id: inventory.productId },
+      data: {
+        name, 
+        category, 
+        brand, 
+        unitType,
+        image,
+        basePrice: isServiceSupply ? 0 : (parseFloat(basePrice) || 0),
+        purchasePrice: purchasePrice ? parseFloat(purchasePrice) : 0,
+        isActive: isActive !== undefined ? isActive : undefined,
+        isServiceSupply: isServiceSupply !== undefined ? Boolean(isServiceSupply) : undefined,
+      }
+    });
+
+    // 2. Update Inventory
+    return await prisma.inventory.update({
+      where: { id },
+      data: {
+        quantity: quantity !== undefined ? parseFloat(quantity) : undefined,
+        lowStockThreshold: lowStockThreshold !== undefined ? parseFloat(lowStockThreshold) : undefined,
+        expiryDate: expiryDate ? new Date(expiryDate) : null,
+      },
+      include: { product: true },
+    });
   });
 
   const io = req.app.get('io');
   if (io) {
-    io.emit('inventory_update', inventory);
-    checkLowStockAlert(inventory, io);
+    io.emit('inventory_update', updatedInventory);
+    checkLowStockAlert(updatedInventory, io);
   }
 
-  return sendSuccess(res, inventory, 'Inventory updated successfully.');
+  return sendSuccess(res, updatedInventory, 'Inventory updated successfully.');
 });
 
 // Adjust inventory

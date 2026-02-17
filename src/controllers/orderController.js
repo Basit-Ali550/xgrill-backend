@@ -42,7 +42,6 @@ export const getAllOrders = catchAsync(async (req, res) => {
     orderBy: { createdAt: 'desc' },
   });
 
-  // OPTIMIZED: Efficiently fetch deal products in one batch
   const dealProductIds = new Set();
   orders.forEach(order => {
     order.items.forEach(item => {
