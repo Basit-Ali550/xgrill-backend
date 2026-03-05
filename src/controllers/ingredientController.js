@@ -2,6 +2,7 @@ import prisma from '../config/database.js';
 import catchAsync from '../utils/catchAsync.js';
 import { sendSuccess, sendCreated, sendError, sendNotFound } from '../utils/responseHelper.js';
 import { emit } from '../utils/socketEmitter.js';
+import { logActivity } from '../utils/auditLogger.js';
 
 async function checkProductIngredientsAvailable(productId) {
   const recipe = await prisma.productRecipe.findMany({
@@ -92,6 +93,14 @@ export const createIngredient = catchAsync(async (req, res) => {
     },
   });
 
+  await logActivity(req, {
+    action: 'CREATE',
+    entity: 'INGREDIENT',
+    entityId: ingredient.id,
+    entityName: ingredient.name,
+    details: { stock: ingredient.stock, unit: ingredient.unit, costPerUnit: ingredient.costPerUnit },
+  });
+
   return sendCreated(res, ingredient, 'Ingredient created successfully');
 });
 
@@ -119,6 +128,17 @@ export const updateIngredient = catchAsync(async (req, res) => {
     await updateProductsActivationStatus(id, req);
   }
 
+  await logActivity(req, {
+    action: 'UPDATE',
+    entity: 'INGREDIENT',
+    entityId: ingredient.id,
+    entityName: ingredient.name,
+    details: {
+      before: { name: oldIngredient.name, stock: oldIngredient.stock, unit: oldIngredient.unit, costPerUnit: oldIngredient.costPerUnit },
+      after: { name: ingredient.name, stock: ingredient.stock, unit: ingredient.unit, costPerUnit: ingredient.costPerUnit },
+    },
+  });
+
   return sendSuccess(res, ingredient, 'Ingredient updated successfully');
 });
 
@@ -126,7 +146,18 @@ export const updateIngredient = catchAsync(async (req, res) => {
 export const deleteIngredient = catchAsync(async (req, res) => {
   const { id } = req.params;
 
+  const existing = await prisma.ingredient.findUnique({ where: { id } });
   await prisma.ingredient.delete({ where: { id } });
+
+  if (existing) {
+    await logActivity(req, {
+      action: 'DELETE',
+      entity: 'INGREDIENT',
+      entityId: id,
+      entityName: existing.name,
+      details: { deleted: { name: existing.name, stock: existing.stock, unit: existing.unit, costPerUnit: existing.costPerUnit } },
+    });
+  }
 
   return sendSuccess(res, null, 'Ingredient deleted successfully');
 });
@@ -184,6 +215,14 @@ export const adjustStock = catchAsync(async (req, res) => {
   if ((oldStock === 0 && newStock > 0) || (oldStock > 0 && newStock === 0)) {
     await updateProductsActivationStatus(id, req);
   }
+
+  await logActivity(req, {
+    action: 'ADJUST',
+    entity: 'INGREDIENT',
+    entityId: id,
+    entityName: current.name,
+    details: { oldStock, newStock, adjustment: parseFloat(adjustment), reason: reason || 'Manual adjustment' },
+  });
 
   const message = `Stock adjusted by ${adjustment > 0 ? '+' : ''}${adjustment} ${current.unit} (${reason || 'No reason provided'})`;
   return sendSuccess(res, ingredient, message);

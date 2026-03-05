@@ -4,6 +4,7 @@ import catchAsync from '../utils/catchAsync.js';
 import { sendSuccess, sendCreated, sendNotFound } from '../utils/responseHelper.js';
 import { emit } from '../utils/socketEmitter.js';
 import { checkLowStockAlert } from '../utils/stockHelpers.js';
+import { logActivity } from '../utils/auditLogger.js';
 
 // Get all inventory
 export const getAllInventory = catchAsync(async (req, res) => {
@@ -67,6 +68,14 @@ export const createInventoryItem = catchAsync(async (req, res) => {
   });
 
   emit(req, 'inventory_added', product);
+
+  await logActivity(req, {
+    action: 'CREATE',
+    entity: 'INVENTORY',
+    entityId: product.id,
+    entityName: name,
+    details: { quantity: parseFloat(quantity || 0), purchasePrice: parseFloat(purchasePrice || 0), category, isServiceSupply: Boolean(isServiceSupply) },
+  });
 
   return sendCreated(res, product, 'Inventory item created successfully.');
 });
@@ -146,6 +155,17 @@ export const updateInventory = catchAsync(async (req, res) => {
     checkLowStockAlert(updatedInventory, io);
   }
 
+  await logActivity(req, {
+    action: 'UPDATE',
+    entity: 'INVENTORY',
+    entityId: id,
+    entityName: updatedInventory.product?.name || name || 'Unknown',
+    details: {
+      before: { quantity: inventory.quantity },
+      after: { quantity: updatedInventory.quantity, name, category, brand },
+    },
+  });
+
   return sendSuccess(res, updatedInventory, 'Inventory updated successfully.');
 });
 
@@ -194,6 +214,14 @@ export const adjustInventory = catchAsync(async (req, res) => {
     checkLowStockAlert(result, io);
   }
 
+  await logActivity(req, {
+    action: 'ADJUST',
+    entity: 'INVENTORY',
+    entityId: productId,
+    entityName: result.product?.name || 'Unknown',
+    details: { adjustment: parseInt(adjustment), reason: reason || 'Manual adjustment', newQuantity: result.quantity },
+  });
+
   return sendSuccess(res, result, `Inventory adjusted by ${adjustment}.`);
 });
 
@@ -209,6 +237,14 @@ export const deleteInventoryItem = catchAsync(async (req, res) => {
   if (!inventory) return sendNotFound(res, 'Inventory item');
 
   await prisma.product.delete({ where: { id: inventory.productId } });
+
+  await logActivity(req, {
+    action: 'DELETE',
+    entity: 'INVENTORY',
+    entityId: id,
+    entityName: inventory.product?.name || 'Unknown',
+    details: { deleted: { name: inventory.product?.name, quantity: inventory.quantity } },
+  });
 
   emit(req, 'inventory_deleted', { id, productId: inventory.productId });
 

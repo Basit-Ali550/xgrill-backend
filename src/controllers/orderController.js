@@ -5,6 +5,7 @@ import { sendSuccess, sendCreated, sendError, sendNotFound, sendForbidden } from
 import { emit, getIO, emitToUser, emitToWaiters } from '../utils/socketEmitter.js';
 import { ORDER_STATUSES } from '../utils/constants.js';
 import { generateOrderNumber, checkLowStockAlert, convertToStorageUnit } from '../utils/stockHelpers.js';
+import { logActivity } from '../utils/auditLogger.js';
 
 // Get all orders (Admin)
 export const getAllOrders = catchAsync(async (req, res) => {
@@ -323,6 +324,14 @@ export const placeOrder = catchAsync(async (req, res) => {
     // TODO: Add ingredient low stock check here if needed.
   }
 
+  await logActivity(req, {
+    action: 'PLACE_ORDER',
+    entity: 'ORDER',
+    entityId: order.id,
+    entityName: `Order #${order.orderNumber}`,
+    details: { totalAmount, itemCount: orderItems.length, customerName: customerName || order.user?.name },
+  });
+
   return sendCreated(res, order, 'Order placed successfully.');
 });
 
@@ -431,6 +440,14 @@ export const updateOrderStatus = catchAsync(async (req, res) => {
     });
   }
 
+  await logActivity(req, {
+    action: status === 'CANCELLED' ? 'CANCEL' : 'UPDATE_STATUS',
+    entity: 'ORDER',
+    entityId: result.id,
+    entityName: `Order #${result.orderNumber}`,
+    details: { oldStatus: order.status, newStatus: status },
+  });
+
   return sendSuccess(res, result, 'Order status updated.');
 });
 
@@ -514,6 +531,14 @@ export const cancelOrder = catchAsync(async (req, res) => {
     });
     // Trigger inventory updates if needed (omitted for brevity as socket updates will happen on next fetch or we can add them back)
   }
+
+  await logActivity(req, {
+    action: 'CANCEL',
+    entity: 'ORDER',
+    entityId: cancelledOrder.id,
+    entityName: `Order #${cancelledOrder.orderNumber}`,
+    details: { previousStatus: order.status, totalAmount: order.totalAmount },
+  });
 
   return sendSuccess(res, cancelledOrder, 'Order cancelled successfully.');
 });

@@ -9,6 +9,7 @@ import dealRoutes from './dealRoutes.js';
 import userRoutes from './userRoutes.js';
 import dashboardRoutes from './dashboardRoutes.js';
 import sessionRoutes from './sessionRoutes.js';
+import activityLogRoutes from './activityLogRoutes.js';
 const router = express.Router();
 router.use('/auth', authRoutes);
 router.use('/products', productRoutes);
@@ -20,6 +21,7 @@ router.use('/deals', dealRoutes);
 router.use('/users', userRoutes);
 router.use('/dashboard', dashboardRoutes);
 router.use('/sessions', sessionRoutes);
+router.use('/activity-logs', activityLogRoutes);
 router.get('/health', (req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
 });
