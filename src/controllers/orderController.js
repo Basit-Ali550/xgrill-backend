@@ -2,7 +2,7 @@ import { Prisma } from '@prisma/client';
 import prisma from '../config/database.js';
 import catchAsync from '../utils/catchAsync.js';
 import { sendSuccess, sendCreated, sendError, sendNotFound, sendForbidden } from '../utils/responseHelper.js';
-import { emit, getIO, emitToUser } from '../utils/socketEmitter.js';
+import { emit, getIO, emitToUser, emitToWaiters } from '../utils/socketEmitter.js';
 import { ORDER_STATUSES } from '../utils/constants.js';
 import { generateOrderNumber, checkLowStockAlert, convertToStorageUnit } from '../utils/stockHelpers.js';
 
@@ -420,6 +420,16 @@ export const updateOrderStatus = catchAsync(async (req, res) => {
     orderNumber: result.orderNumber,
     status: result.status,
   });
+
+  // Notify waiters when order is PREPARED (ready for pickup)
+  if (result.status === 'PREPARED') {
+    emitToWaiters(req, 'order_ready', {
+      orderId: result.id,
+      orderNumber: result.orderNumber,
+      customerName: result.user?.name || 'Customer',
+      itemCount: result.items?.length || 0,
+    });
+  }
 
   return sendSuccess(res, result, 'Order status updated.');
 });

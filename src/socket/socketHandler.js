@@ -35,6 +35,11 @@ export const initializeSocket = (io) => {
         socket.join('admins');
         console.log(`👑 Admin joined: ${socket.user.name}`);
       }
+
+      if (socket.user.role === 'WAITER') {
+        socket.join('waiters');
+        console.log(`🍽️ Waiter joined: ${socket.user.name}`);
+      }
     }
 
     // Place order

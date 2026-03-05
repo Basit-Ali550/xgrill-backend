@@ -15,6 +15,13 @@ export const emitToAdmins = (req, event, data) => {
   }
 };
 
+export const emitToWaiters = (req, event, data) => {
+  const io = getIO(req);
+  if (io) {
+    io.to('waiters').emit(event, data);
+  }
+};
+
 export const emitToUser = (req, userId, event, data) => {
   const io = getIO(req);
   if (io) {
