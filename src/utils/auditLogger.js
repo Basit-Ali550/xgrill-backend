@@ -12,7 +12,6 @@ import prisma from '../config/database.js';
  */
 export async function logActivity(req, { action, entity, entityId, entityName, details }) {
   try {
-    // Only log if we have a user context
     if (!req?.user?.id) return;
 
     await prisma.activityLog.create({
@@ -26,7 +25,6 @@ export async function logActivity(req, { action, entity, entityId, entityName, d
       },
     });
   } catch (err) {
-    // Never let audit logging break the main flow
     console.error('[AuditLog] Failed to create activity log:', err.message);
   }
 }
