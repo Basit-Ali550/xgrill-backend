@@ -3,7 +3,7 @@ import catchAsync from '../utils/catchAsync.js';
 import { sendSuccess, sendCreated, sendNotFound } from '../utils/responseHelper.js';
 import { emit } from '../utils/socketEmitter.js';
 import { SIZE_CONFIG, DIRECT_SALE_CATEGORIES } from '../utils/constants.js';
-import { checkProductIngredientsAvailable, syncAllProductsActiveStatus, syncDealsStatusWithProducts, getProductCostsFromDB } from '../utils/stockHelpers.js';
+import { checkProductIngredientsAvailable, calculateProductAvailability, syncAllProductsActiveStatus, syncDealsStatusWithProducts, getProductCostsFromDB } from '../utils/stockHelpers.js';
 
 // Get all products
 export const getAllProducts = catchAsync(async (req, res) => {
@@ -22,6 +22,8 @@ export const getAllProducts = catchAsync(async (req, res) => {
     where.OR = [
       { name: { contains: search, mode: 'insensitive' } },
       { description: { contains: search, mode: 'insensitive' } },
+      { category: { contains: search, mode: 'insensitive' } },
+      { brand: { contains: search, mode: 'insensitive' } },
     ];
   }
 
@@ -37,11 +39,12 @@ export const getAllProducts = catchAsync(async (req, res) => {
     where,
     include: {
       variants: { orderBy: { price: 'asc' } },
-      recipe: { include: { ingredient: true } }
+      recipe: { include: { ingredient: true } },
+      inventory: true,
     },
     orderBy: { createdAt: 'desc' },
   });
-  
+
   // REFACTORED: Use SQL query to calculate costs instead of JS map
   const productIds = products.map(p => p.id);
   const costMap = await getProductCostsFromDB(prisma, productIds);
@@ -49,6 +52,7 @@ export const getAllProducts = catchAsync(async (req, res) => {
   const productsWithCost = products.map(p => ({
     ...p,
     calculatedCost: costMap[p.id] || 0,
+    availableStock: calculateProductAvailability(p),
     price: p.basePrice
   }));
 

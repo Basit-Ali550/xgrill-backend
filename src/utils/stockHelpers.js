@@ -89,9 +89,35 @@ export const calculateProductCost = (product) => {
 export const checkProductIngredientsAvailable = (product) => {
   // If no recipe, product is always available
   if (!product.recipe || product.recipe.length === 0) return true;
-  
+
   // Check if ALL ingredients have stock > 0
   return product.recipe.every(r => r.ingredient && r.ingredient.stock > 0);
+};
+
+// Calculate how many units of a product can currently be prepared/sold.
+// Returns null when "unlimited" (no recipe + no inventory record), 0 when out of stock,
+// otherwise an integer count.
+export const calculateProductAvailability = (product) => {
+  // Direct-sale / inventory-only products: tracked by inventory.quantity
+  if (product.inventory) {
+    return Math.max(0, Math.floor(product.inventory.quantity || 0));
+  }
+
+  // Recipe-based products: bottleneck = min(ingredient.stock / quantityRequired)
+  if (product.recipe && product.recipe.length > 0) {
+    let min = Infinity;
+    for (const r of product.recipe) {
+      if (!r.ingredient) return 0;
+      const required = convertToStorageUnit(r.quantityRequired, r.unit, r.ingredient.unit);
+      if (!required || required <= 0) continue;
+      const possible = Math.floor((r.ingredient.stock || 0) / required);
+      if (possible < min) min = possible;
+    }
+    return min === Infinity ? null : Math.max(0, min);
+  }
+
+  // No recipe, no inventory record → treat as always available
+  return null;
 };
 
 export const syncAllProductsActiveStatus = async (prisma) => {
